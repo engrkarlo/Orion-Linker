@@ -10,6 +10,9 @@ final class VerificationState {
         boolean hasCode(long now){return code!=null&&codeUntil>now;}
     }
     private final Map<UUID,Session> sessions=new ConcurrentHashMap<>();
+    private final Map<UUID,UUID> checkedUnlinked=new ConcurrentHashMap<>();
+    boolean unlinkedKnown(Session s){return s!=null&&s.linked()==null&&s.session().equals(checkedUnlinked.get(s.player()));}
+    String markUnlinked(UUID player,UUID session,String identity){var s=match(player,session,identity);if(s==null||s.linked()!=null)return "STALE";checkedUnlinked.put(player,session);return "APPLIED";}
     private static final java.security.SecureRandom RANDOM=new java.security.SecureRandom();
     private static final int MAX_DETACHED=4096;
     // Only the challenge survives a client disconnect. Never carry over a lease,
@@ -22,6 +25,7 @@ final class VerificationState {
     void pruneDetached(long now){detached.values().removeIf(s->!resumable(s,now));}
     Session join(UUID player,String identity){return join(player,identity,System.currentTimeMillis());}
     Session join(UUID player,String identity,long now){
+        checkedUnlinked.remove(player);
         Session s=new Session(player,UUID.randomUUID(),identity,null,null,0,null,null,false,null,0,0,0,false);
         if(identity!=null){
             Session old=detached.remove(player);
@@ -33,6 +37,7 @@ final class VerificationState {
     Session get(UUID player){return sessions.get(player);}
     void quit(UUID player){quit(player,System.currentTimeMillis());}
     void quit(UUID player,long now){
+        checkedUnlinked.remove(player);
         Session s=sessions.remove(player);
         if(!resumable(s,now))return;
         if(detached.size()>=MAX_DETACHED){pruneDetached(now);if(detached.size()>=MAX_DETACHED)detached.remove(detached.keySet().iterator().next());}
@@ -49,7 +54,7 @@ final class VerificationState {
         }
         return next;
     }
-    void clear(){sessions.clear();detached.clear();}
+    void clear(){sessions.clear();detached.clear();checkedUnlinked.clear();}
     List<Session> snapshot(){return List.copyOf(sessions.values());}
     boolean restricted(UUID player,long now){Session s=get(player);return s==null||!s.verified(now);}
     Session request(UUID player,long now){
@@ -60,7 +65,7 @@ final class VerificationState {
     }
     /** Generate once on the main thread; only authenticated identities can request. */
     Session requestLocal(UUID player,long now){
-        Session old=get(player),next=request(player,now);
+        Session old=get(player);if(!unlinkedKnown(old))return old;Session next=request(player,now);
         if(next==null||next==old)return next;
         return populateLocal(next,old==null?null:old.code(),now);
     }
@@ -77,7 +82,7 @@ final class VerificationState {
     }
     String rotateLocal(UUID player,UUID session,String identity,UUID request,long now){
         Session old=match(player,session,identity);
-        if(old==null||!Objects.equals(old.request(),request)||old.verified(now)||old.linked()!=null||old.claimant()!=null||!old.hasCode(now))return "STALE";
+        if(old==null||!unlinkedKnown(old)||!Objects.equals(old.request(),request)||old.verified(now)||old.linked()!=null||old.claimant()!=null||!old.hasCode(now))return "STALE";
         // Only one signed rotation can match this request. Preserve ordinary click cooldown.
         var next=new Session(player,session,identity,UUID.randomUUID(),null,0,null,null,false,null,0,old.leaseIssued(),now,true);
         sessions.put(player,next);populateLocal(next,old.code(),now);return "APPLIED";
@@ -120,12 +125,14 @@ final class VerificationState {
     String lease(UUID player,UUID session,String identity,String discord,long issued,long until,long now,long maxLease){
         Session s=match(player,session,identity);
         if(s==null||!discord.matches("[0-9]{17,20}")||issued<=s.leaseIssued()||issued>now+5000||issued<now-60000||until<=now||until>issued+maxLease)return "STALE";
+        checkedUnlinked.remove(player);
         sessions.put(player,new Session(player,session,identity,null,null,0,null,null,false,discord,until,issued,0,false));
         return "APPLIED";
     }
     String restrict(UUID player,UUID session,String identity,long issued,long now){
         Session s=match(player,session,identity);
         if(s==null||issued<=s.leaseIssued()||issued>now+5000||issued<now-60000)return "STALE";
+        checkedUnlinked.remove(player);
         sessions.put(player,new Session(player,session,identity,null,null,0,null,null,false,null,0,issued,0,false));
         return "APPLIED";
     }

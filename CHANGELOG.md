@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-alpha.15 — confirmed link status
+
+- Require a signed session-bound UNLINKED response before displaying or locally generating a verification code. Returning linked accounts receive a silent lease instead of a false linking dialog. AuthMe command checks are unchanged.
+
+
 ## 2.0.0-alpha.14 — local verification codes
 
 - Generate short codes immediately on authenticated request, preserving cooldowns, expiry and two-sided confirmation. Report live codes only through the existing authenticated signed verification route; support signed collision rotation and legacy host offers.
