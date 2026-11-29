@@ -43,6 +43,8 @@ public final class OrionBridge extends JavaPlugin {
     private ChatRelay chat;
     private CoreProtectRecovery recovery;
     private DashboardMenus dashboards;
+    private volatile OrionRender render;
+    OrionRender render(){return render;}
     private final BridgeMetrics metrics=new BridgeMetrics();
     // Keep nonce history across reload/rollback and key rotations for the full replay window.
     private final AuditAuth.NonceLedger auditNonces=new AuditAuth.NonceLedger(4096),controlNonces=new AuditAuth.NonceLedger(4096);
@@ -151,6 +153,7 @@ public final class OrionBridge extends JavaPlugin {
             if(strict&&settings.mode().equals("pull")&&cfg.getBoolean("roles.enabled")&&roles==null)throw new IllegalArgumentException("Rank synchronization requires LuckPerms");
             if(strict&&verifyRequested(cfg)&&control==null)throw new IllegalArgumentException("Verification requires signed control in Pull mode");
             if(strict&&cfg.getBoolean("chat.enabled")&&(chat==null||control==null))throw new IllegalArgumentException("Chat requires signed control and, in linked-only mode, account linking");
+            if(settings.mode().equals("pull")&&control!=null)try{render=new OrionRender(this);}catch(RuntimeException|LinkageError e){getLogger().warning("OrionRender unavailable; ordinary player list remains available.");}
             startSession(settings);
     }
     private static boolean sameIdentityScope(YamlConfiguration a,YamlConfiguration b){
@@ -445,6 +448,18 @@ public final class OrionBridge extends JavaPlugin {
     private record ObservedSkin(String texture,long at){}
     private final java.util.concurrent.ConcurrentMap<UUID,ObservedSkin> observedSkins=new java.util.concurrent.ConcurrentHashMap<>();
     String observedTexture(UUID id){var skin=observedSkins.get(id);return skin!=null&&System.currentTimeMillis()-skin.at()<90000?skin.texture():"";}
+    OrionRender.Roster renderRoster(String title){
+        var current=session;List<OrionRender.Person> list=new ArrayList<>();int count=0;
+        if(current!=null)for(Player p:getServer().getOnlinePlayers()){
+            if(p.hasPermission("orionbridge.hide")||(current.settings.hideVanished()&&p.getMetadata("vanished").stream().anyMatch(v->v.asBoolean()))||(current.settings.respectListing()&&!p.isAllowingServerListings()))continue;
+            count++;if(list.size()>=80)continue;
+            String texture="";try{texture=textureId(p.getPlayerProfile().getTextures().getSkin());}catch(RuntimeException ignored){}if(texture.isEmpty())texture=observedTexture(p.getUniqueId());
+            var name=p.playerListName();if(name==null)name=net.kyori.adventure.text.Component.text(p.getName());
+            list.add(new OrionRender.Person(p.getName(),OrionRender.spans(name),texture,Math.max(0,p.getPing())));
+        }
+        list.sort(java.util.Comparator.comparing(OrionRender.Person::name,String.CASE_INSENSITIVE_ORDER));
+        return new OrionRender.Roster(title,count,getServer().getMaxPlayers(),List.copyOf(list));
+    }
     private void collect(Session current) {
         if (session!=current||!current.retry.ready(System.nanoTime())||!current.busy.compareAndSet(false, true)) return;
         try {
@@ -573,6 +588,7 @@ public final class OrionBridge extends JavaPlugin {
     }
 
     private void stopServices(){
+        if(render!=null){render.close();render=null;}
         setupStatus="{}";stopSession();
         closeMenus();
         if(worldEditGuard!=null)try{worldEditGuard.close();}catch(Exception ignored){}finally{worldEditGuard=null;}

@@ -7,7 +7,7 @@ import java.util.Set;
 /** Private protocol v3. Socket authentication never replaces per-request signatures. */
 final class BridgeWire {
     static final int MAX_FRAME=96*1024;
-    private static final Set<String> ROUTES=Set.of("/v1/snapshot","/v2/actions","/v2/verification","/v2/verification/batch","/v2/policy","/v2/chat","/v2/recovery","/v2/health","/v2/ranks","/v2/events","/v2/acknowledge");
+    private static final Set<String> ROUTES=Set.of("/v1/snapshot","/v2/actions","/v2/verification","/v2/verification/batch","/v2/policy","/v2/chat","/v2/recovery","/v2/health","/v2/ranks","/v2/render","/v2/render/status","/v2/events","/v2/acknowledge");
     record Request(String id,BridgeExchange exchange){}
     static Request parse(String text,String token){
         if(text.length()>MAX_FRAME)throw new IllegalArgumentException("frame limit");

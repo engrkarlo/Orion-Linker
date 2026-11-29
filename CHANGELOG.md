@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.18 — OrionRender preview
+
+- Signed on-demand tablist image endpoint, private selective bitmap font indexing, Oraxen/Nexo generation hooks and ItemsAdder local export discovery. No pack protection settings are modified.
+- Bounded isolated render worker, texture cache, privacy-filtered roster, font/PNG limits and vanilla-style fallback. Custom font provider support initially covers bitmap and space; no item model renderer.
+
+
 ## 2.0.0-alpha.17 — Discord-managed ranks
 
 - Discover eligible LuckPerms group graphs automatically for signed, Discord-managed mappings. Legacy local allowlists remain compatible; dangerous wildcard and control permissions are still refused.

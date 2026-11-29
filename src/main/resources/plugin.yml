@@ -1,10 +1,10 @@
 name: OrionBridge
-version: '2.0.0-alpha.17'
+version: '2.0.0-alpha.18'
 main: io.github.engrkarlo.orionbridge.OrionBridge
 api-version: '26.3'
 description: Authenticated telemetry, experimental identity and security bridge for OrionBot.
 author: Karlow
-softdepend: [SkinsRestorer, floodgate, AuthMe, Geyser-Spigot, LuckPerms, WorldEdit, FastAsyncWorldEdit, CoreProtect]
+softdepend: [SkinsRestorer, floodgate, AuthMe, Geyser-Spigot, LuckPerms, WorldEdit, FastAsyncWorldEdit, CoreProtect, Oraxen, Nexo, ItemsAdder]
 permissions:
   orionbridge.hide:
     description: Exclude this player from the bridge roster and counts.
