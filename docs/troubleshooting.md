@@ -71,3 +71,9 @@ If /ob reload reports busy, retry when the current signed work finishes. If the 
 
 - Pairing after restart: reopen `/orionbridge setup` and select the same server. Use the original code if the request receipt was lost. An expired code requires a new request. Never reset the internal credentials file to retry.
 - Offline Java cannot link: check AuthMe is installed and the player has authenticated. With automatic realm assignment enabled, a scoped offline server obtains its own realm; retain any previous custom realm. Floodgate must provide authenticated Bedrock account data; a prefix does not prove identity.
+
+### AuthMe login and self-service unlinking
+
+Verification and Guard allow only commands resolved to the enabled AuthMe plugin. If registration/login is cancelled, try the namespaced command and look for the rate-limited ownership diagnostic in console. Never send passwords in logs. AuthMe still controls its own authentication policy. Mandatory verification dialogs wait for the authenticated identity.
+
+Self-unlinking in the matching OrionBot removes central identity, then signed restriction or lease expiry removes Minecraft access. The bounded role cleanup worker retries Discord revocation. Manually assigned groups and roles remain. Required mode restricts gameplay again; optional mode does not freeze ordinary gameplay. Relink after pending cleanup and the configured cooldown finish.

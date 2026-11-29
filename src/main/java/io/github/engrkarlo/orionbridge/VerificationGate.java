@@ -123,7 +123,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         var s=state.expireChallenge(p.getUniqueId(),System.currentTimeMillis());if(s==null)return;
         long now=System.currentTimeMillis();
         // Do not open a modal/inventory over AuthMe's login flow.
-        if(s.identity()==null){
+        if(s.identity()==null||!Objects.equals(s.identity(),identities.fresh(p))){
             if(!lastShown.containsKey(p.getUniqueId()))plugin.messages().send(p,"verification.authenticate-first");
             lastShown.put(p.getUniqueId(),now);return;
         }
@@ -274,6 +274,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(s==null||!Objects.equals(s.identity(),identity)){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);s=state.join(id,identity,now);lastShown.remove(id);if(force)show(p);}
             s=state.expireChallenge(id,now);
             boolean verified=s.verified(now),before=Boolean.TRUE.equals(wasVerified.put(id,verified));
+            if(!verified&&before){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);}
             if(force&&!verified&&(before||reopenSeconds>0&&now-lastShown.getOrDefault(id,now)>=reopenSeconds*1000L))show(p);
         }
     }
@@ -284,7 +285,9 @@ final class VerificationGate implements Listener,AutoCloseable {
         if(resolved instanceof PluginIdentifiableCommand owned&&owned.getPlugin()==plugin&&resolved.getName().equals("ob")){
             return parts.length==1||parts.length==2&&Set.of("link","account","help").contains(parts[1].toLowerCase(Locale.ROOT))||parts.length==3&&parts[1].equalsIgnoreCase("help")||parts.length==3&&parts[1].equalsIgnoreCase("confirm")&&parts[2].matches("[a-fA-F0-9-]{36}");
         }
-        return AuthCommands.allowed(plugin.getServer(),resolved);
+        if(AuthCommands.allowed(plugin.getServer(),resolved))return true;
+        AuthCommands.warnIfUnresolved(plugin,cmd);
+        return false;
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
     @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}

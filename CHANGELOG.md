@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased — presentation polish
+## 2.0.0-alpha.11 — authentication, unlinking and presentation
+
+- Clear managed Minecraft grants and trust when authorization expires; signed RESTRICT removes the session lease and returns forced-mode players to verification. Do not display a verification modal when AuthMe identity has changed.
+- Add rate-limited command ownership diagnostics without logging passwords or command arguments.
 
 - Resolve AuthMe commands consistently through the server command map in verification and Guard, allowing authentication aliases only when the actual command owner is the enabled AuthMe plugin. Add authentication command regression coverage.
 

@@ -205,6 +205,7 @@ final class OrionGuard implements Listener,AutoCloseable {
         String raw=input.substring(1).stripLeading().split("\\s+",2)[0].toLowerCase(Locale.ROOT);
         Command resolved=plugin.getServer().getCommandMap().getCommand(raw);
         if(safeCommand(resolved))return;
+        AuthCommands.warnIfUnresolved(plugin,raw);
         if(denied(player,GuardContainment.Type.COMMAND_RESTRICTION)){e.setCancelled(true);return;}
         String owner=resolved instanceof PluginIdentifiableCommand pc?pc.getPlugin().getName().toLowerCase(Locale.ROOT):"minecraft";
         String canonical=resolved==null?raw:resolved.getName().toLowerCase(Locale.ROOT);
