@@ -442,6 +442,9 @@ public final class OrionBridge extends JavaPlugin {
     private record Person(UUID id, String name, String texture, int ping) {}
     private record Snapshot(long sentAt, int online, int max, String version, String motd, double tps, double mspt, long used, long total, String icon, List<Person> players) {}
 
+    private record ObservedSkin(String texture,long at){}
+    private final java.util.concurrent.ConcurrentMap<UUID,ObservedSkin> observedSkins=new java.util.concurrent.ConcurrentHashMap<>();
+    String observedTexture(UUID id){var skin=observedSkins.get(id);return skin!=null&&System.currentTimeMillis()-skin.at()<90000?skin.texture():"";}
     private void collect(Session current) {
         if (session!=current||!current.retry.ready(System.nanoTime())||!current.busy.compareAndSet(false, true)) return;
         try {
@@ -483,6 +486,7 @@ public final class OrionBridge extends JavaPlugin {
                 String texture = p.texture();
                 String source = texture.isEmpty() ? "" : "live";
                 if (texture.isEmpty() && current.storedSkins != null) {texture = current.storedSkins.lookup(p.id()); if(!texture.isEmpty())source="stored";}
+                if(session==current&&!texture.isEmpty()&&observedSkins.size()<4096)observedSkins.put(p.id(),new ObservedSkin(texture,s.sentAt()));
                 if (!first) json.append(',');
                 first = false;
                 json.append("{\"uuid\":").append(quote(p.id().toString())).append(",\"name\":").append(quote(p.name()))
@@ -490,6 +494,7 @@ public final class OrionBridge extends JavaPlugin {
             }
             json.append("]}");
             if(session!=current)return;
+            observedSkins.entrySet().removeIf(e->s.sentAt()-e.getValue().at()>90000);
             if(current.pull!=null){current.pull.publish(json.toString(),s.sentAt());return;}
             var request = HttpRequest.newBuilder(current.settings.endpoint()).timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer " + current.settings.token()).header("Content-Type", "application/json")

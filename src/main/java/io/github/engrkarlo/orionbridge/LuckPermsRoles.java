@@ -22,6 +22,8 @@ final class LuckPermsRoles implements AutoCloseable {
     private final net.luckperms.api.event.EventSubscription<net.luckperms.api.event.node.NodeMutateEvent> groupSubscription;
     private final org.bukkit.scheduler.BukkitTask rankTask;
     private final Map<UUID,Map<String,String>> authorizedTokens=new HashMap<>();
+    private volatile String privilegedJson="{}";
+    private long nextGraphRefresh;
     private final boolean offlineReconciliation,observedOffline;
     private final String authmeRealm;
     private final java.util.concurrent.Semaphore rankSlots=new java.util.concurrent.Semaphore(4),providerSlots=new java.util.concurrent.Semaphore(4);
@@ -37,12 +39,14 @@ final class LuckPermsRoles implements AutoCloseable {
         privilegedPermissions=Set.copyOf(cfg.getStringList("roles.privileged-permissions"));
         rankSubscription=api.getEventBus().subscribe(plugin,net.luckperms.api.event.user.UserDataRecalculateEvent.class,event->{if(dirty.size()<4096)dirty.add(event.getUser().getUniqueId());else allDirty.set(true);});
         groupSubscription=api.getEventBus().subscribe(plugin,net.luckperms.api.event.node.NodeMutateEvent.class,event->{if(event.getTarget() instanceof Group)allDirty.set(true);});
+        refreshPrivilegedJson();
         rankTask=plugin.getServer().getScheduler().runTaskTimer(plugin,this::flushRankEvents,2L,2L);
     }
     /** Event handlers only queue identities. All Bukkit calls and owned mutations remain on the main thread. */
     private void flushRankEvents(){
         var gate=plugin.verification();if(gate==null)return;
         boolean all=allDirty.getAndSet(false);
+        long now=System.currentTimeMillis();if(all||now>=nextGraphRefresh){String before=privilegedJson;refreshPrivilegedJson();nextGraphRefresh=now+5000;if(!before.equals(privilegedJson)){all=true;gate.invalidateRankPolicy();}}
         if(all)gate.invalidateRankPolicy();
         int budget=128;
         if(all)for(Player p:plugin.getServer().getOnlinePlayers())dirty.add(p.getUniqueId());
@@ -88,10 +92,11 @@ final class LuckPermsRoles implements AutoCloseable {
             return true;
         }finally{seen.remove(name);}
     }
-    String privilegedGroupsJson(){
+    String privilegedGroupsJson(){return privilegedJson;}
+    private void refreshPrivilegedJson(){
         var rows=new ArrayList<String>();
         privilegedGroups.stream().sorted().limit(20).forEach(name->{String digest=privilegedDigest(name);if(digest!=null)rows.add(OrionBridge.quote(name)+":"+OrionBridge.quote(digest));});
-        return "{"+String.join(",",rows)+"}";
+        privilegedJson="{"+String.join(",",rows)+"}";
     }
     static boolean validToken(String token){return token.matches("[a-z0-9_-]{1,40}|![a-z0-9_-]{1,40}:[a-f0-9]{64}");}
     private static String groupName(String token){return token.startsWith("!")?token.substring(1,token.indexOf(':')):token;}

@@ -45,6 +45,7 @@ final class VerificationGate implements Listener,AutoCloseable {
     private final java.util.concurrent.ConcurrentMap<UUID,String> directGroups=new ConcurrentHashMap<>();
     private final Map<UUID,Long> lastRefreshHint=new HashMap<>();
     private int rankSample;
+    private final java.util.concurrent.ConcurrentMap<UUID,String> liveTextures=new ConcurrentHashMap<>();
     EditAuthorization editAuthorization(UUID player){
         var s=state.get(player);var t=trusted.get(player);long now=System.currentTimeMillis();
         if(!active||s==null||t==null||t.until()<=now||!s.verified(now))return null;
@@ -187,8 +188,9 @@ final class VerificationGate implements Listener,AutoCloseable {
         List<String> rows=new ArrayList<>();long now=System.currentTimeMillis();
         for(var s:state.snapshot()){
             if(s.identity()==null||rows.size()>=2000)continue;
-            String direct=directGroups.get(s.player());
-            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"unlinkedKnown\":"+state.unlinkedKnown(s)+(s.hasCode(now)?",\"localCode\":"+q(s.code())+",\"codeUntil\":"+s.codeUntil():"")+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
+            String direct=directGroups.get(s.player()),texture=liveTextures.getOrDefault(s.player(),"");
+            if(texture.isEmpty())texture=plugin.observedTexture(s.player());
+            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"texture\":"+q(texture)+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"unlinkedKnown\":"+state.unlinkedKnown(s)+(s.hasCode(now)?",\"localCode\":"+q(s.code())+",\"codeUntil\":"+s.codeUntil():"")+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
         }
         String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"localCodes\":true,\"linkStatus\":true,\"privilegedGroups\":"+(plugin.roles()==null?"{}":plugin.roles().privilegedGroupsJson())+",\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
@@ -299,7 +301,8 @@ final class VerificationGate implements Listener,AutoCloseable {
         state.pruneDetached(now);
         boolean sampleRanks=++rankSample%5==0,rankChanged=false;
         for(Player p:plugin.getServer().getOnlinePlayers()){
-            UUID id=p.getUniqueId();playerNames.put(id,p.getName());String identity=identities.resolve(p);var s=state.get(id);
+            UUID id=p.getUniqueId();playerNames.put(id,p.getName());if(sampleRanks||!liveTextures.containsKey(id)){String texture="";try{texture=OrionBridge.textureId(p.getPlayerProfile().getTextures().getSkin());}catch(RuntimeException ignored){}liveTextures.put(id,texture);}
+            String identity=identities.resolve(p);var s=state.get(id);
             if(plugin.roles()!=null){
                 String primary=plugin.roles().primary(id);
                 if(!Objects.equals(primaryGroups.put(id,primary),primary))rankChanged=true;
@@ -328,7 +331,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         return false;
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},10L);}}
-    @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);directGroups.remove(id);lastRefreshHint.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);explicitLink.remove(id);checkingNotice.remove(id);wasVerified.remove(id);}
+    @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);directGroups.remove(id);lastRefreshHint.remove(id);playerNames.remove(id);liveTextures.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);explicitLink.remove(id);checkingNotice.remove(id);wasVerified.remove(id);}
     @EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(restricted(e.getPlayer()))plugin.getServer().getScheduler().runTask(plugin,()->show(e.getPlayer()));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void move(PlayerMoveEvent e){
         if(restricted(e.getPlayer())&&e.getTo()!=null&&(e.getFrom().getWorld()!=e.getTo().getWorld()||e.getFrom().getX()!=e.getTo().getX()||e.getFrom().getY()!=e.getTo().getY()||e.getFrom().getZ()!=e.getTo().getZ()))e.setCancelled(true);
@@ -360,5 +363,5 @@ final class VerificationGate implements Listener,AutoCloseable {
         if(e.getDamager() instanceof Projectile projectile&&projectile.getShooter() instanceof Player p&&restricted(p))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void hurt(EntityDamageEvent e){if(e.getEntity() instanceof Player p&&restricted(p))e.setCancelled(true);}
-    @Override public void close(){active=false;refresh.cancel();HandlerList.unregisterAll(this);menus.close();state.clear();trusted.clear();primaryGroups.clear();directGroups.clear();lastRefreshHint.clear();playerNames.clear();}
+    @Override public void close(){active=false;refresh.cancel();HandlerList.unregisterAll(this);menus.close();state.clear();trusted.clear();primaryGroups.clear();directGroups.clear();lastRefreshHint.clear();playerNames.clear();liveTextures.clear();}
 }
