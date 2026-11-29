@@ -43,3 +43,5 @@ Guard protection is a policy layer, not a replacement for permissions, backups a
 - Alpha.14: confirm local code appears with the bot offline, but cannot authorize until Discord claim and Minecraft confirmation succeed. Test fresh AuthMe registration/login, regenerate, collision rotation, reconnect, old code rejection and HTTPS fallback. Never log codes.
 
 - Alpha.15: returning linked AuthMe player never sees a code before authorization; optional explicit link waits for status; unknown status during outage never authorizes or generates a code; unlinked status is bound to current authenticated session; reconnect/reload rechecks status.
+
+- Alpha.16: local privileged group opt-in + Discord approval, graph change rejects old lease, no wildcard/OP/LuckPerms admin grants, role removal and logout revoke transient grants, event-driven rank changes and polling fallback, no AuthMe regression.

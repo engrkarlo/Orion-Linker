@@ -2,7 +2,7 @@
 
 Connect a Paper Minecraft server to OrionBot. Start with live status and public chat, then add account linking, ranks, moderation, protection and recovery when you need them.
 
-**2.0.0-alpha.15 · Paper 26.3 · Java 25 · OrionBot 1.9.0-alpha.3**
+**2.0.0-alpha.16 · Paper 26.3 · Java 25 · OrionBot 1.9.0-alpha.3**
 
 > Development preview. Use matching builds, complete the checks and test on a disposable server before enforcing security in production.
 
@@ -25,7 +25,7 @@ Use JDK 25 and Maven 3.9+:
 mvn -B clean verify
 ```
 
-Use the [checked build artifact](https://github.com/engrkarlo/Orion-Linker/actions/workflows/build.yml) (`OrionBridge-2.0.0-alpha.15.jar`). The [acceptance checklist](docs/acceptance.md) and [load-test runbook](docs/load-testing.md) are release gates, not claims of completed live tests.
+Use the [checked build artifact](https://github.com/engrkarlo/Orion-Linker/actions/workflows/build.yml) (`OrionBridge-2.0.0-alpha.16.jar`). The [acceptance checklist](docs/acceptance.md) and [load-test runbook](docs/load-testing.md) are release gates, not claims of completed live tests.
 
 [Changelog](CHANGELOG.md) · [OrionBot](https://github.com/engrkarlo/OrionBot/tree/orionbridge-simple-setup)
 

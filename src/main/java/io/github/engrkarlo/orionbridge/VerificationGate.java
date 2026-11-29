@@ -190,7 +190,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             String direct=directGroups.get(s.player());
             rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"unlinkedKnown\":"+state.unlinkedKnown(s)+(s.hasCode(now)?",\"localCode\":"+q(s.code())+",\"codeUntil\":"+s.codeUntil():"")+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
         }
-        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"localCodes\":true,\"linkStatus\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
+        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"localCodes\":true,\"linkStatus\":true,\"privilegedGroups\":"+(plugin.roles()==null?"{}":plugin.roles().privilegedGroupsJson())+",\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
     }
     private static String q(String v){return OrionBridge.quote(v);}
@@ -250,7 +250,7 @@ final class VerificationGate implements Listener,AutoCloseable {
                 trustUntil=Math.min(trustUntil,Long.parseLong(fields[6]));
                 TaskScope task=fields.length==11?TaskScope.parse(fields[10],now):null;
                 if(task!=null&&(profile.isEmpty()||trustUntil>task.expires()))return "INVALID";
-                if(!groups.isEmpty()&&!groups.matches("[a-z0-9_-]{1,40}(,[a-z0-9_-]{1,40}){0,9}"))return "INVALID";
+                if(!groups.isEmpty()&&(groups.split(",",-1).length>10||Arrays.stream(groups.split(",",-1)).anyMatch(token->!LuckPermsRoles.validToken(token))))return "INVALID";
                 if(!profile.isEmpty()&&!profile.matches("[a-z0-9_-]{1,40}"))return "INVALID";
                 result=state.lease(player,session,identity,fields[4],Long.parseLong(fields[5]),Long.parseLong(fields[6]),now,lease);
                 if(result.equals("APPLIED")){
@@ -285,6 +285,13 @@ final class VerificationGate implements Listener,AutoCloseable {
             wasVerified.put(player,verified);
         }
         return result;
+    }
+    void invalidateRankPolicy(){cachedSnapshot=null;plugin.signal("verification");}
+    void rankChanged(UUID id){
+        if(!active||plugin.roles()==null)return;
+        String primary=plugin.roles().primary(id),direct=plugin.roles().directGroups(id);
+        String oldPrimary=primaryGroups.put(id,primary),oldDirect=direct!=null?directGroups.put(id,direct):directGroups.remove(id);
+        if(!Objects.equals(oldPrimary,primary)||!Objects.equals(oldDirect,direct)){cachedSnapshot=null;plugin.signal("verification");}
     }
     private void sample(){
         cachedSnapshot=null;

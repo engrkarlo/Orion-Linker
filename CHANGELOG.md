@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.16 — privileged rank leases and rank events
+
+- Add locally approved, exact-permission privileged groups with graph fingerprints in signed leases. Ordinary grants remain restricted; no wildcard, OP or permission administration grants.
+- Subscribe to LuckPerms user recalculation and group node changes, coalesce on the main thread, and keep polling as a fallback. Revalidate owned grants when group permissions change.
+
+
 ## 2.0.0-alpha.15 — confirmed link status
 
 - Require a signed session-bound UNLINKED response before displaying or locally generating a verification code. Returning linked accounts receive a silent lease instead of a false linking dialog. AuthMe command checks are unchanged.
