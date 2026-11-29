@@ -5,6 +5,9 @@
 # Use /ob reload after changes.
 roles:
   enabled: false
+  # Paired Discord administrators configure mappings directly. Set false to
+  # retain the legacy local allowlists only. Actual synchronization is enabled in Discord.
+  discord-managed: true
   # Read previously linked offline ranks where a canonical identity is supported.
   # Unknown results do not automatically remove an existing managed Discord role.
   offline-reconciliation: true

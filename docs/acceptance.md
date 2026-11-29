@@ -45,3 +45,5 @@ Guard protection is a policy layer, not a replacement for permissions, backups a
 - Alpha.15: returning linked AuthMe player never sees a code before authorization; optional explicit link waits for status; unknown status during outage never authorizes or generates a code; unlinked status is bound to current authenticated session; reconnect/reload rechecks status.
 
 - Alpha.16: local privileged group opt-in + Discord approval, graph change rejects old lease, no wildcard/OP/LuckPerms admin grants, role removal and logout revoke transient grants, event-driven rank changes and polling fallback, no AuthMe regression.
+
+- Alpha.17: after AuthMe, show checking once; signed linked response gives green confirmation without a dialog; signed unlinked response gives red feedback and a code dialog; required mode stays restricted; optional mode releases on result or 15-second outage timeout; no stale-session feedback.

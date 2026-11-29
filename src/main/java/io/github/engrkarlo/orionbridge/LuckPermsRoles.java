@@ -24,12 +24,14 @@ final class LuckPermsRoles implements AutoCloseable {
     private final Map<UUID,Map<String,String>> authorizedTokens=new HashMap<>();
     private volatile String privilegedJson="{}";
     private long nextGraphRefresh;
-    private final boolean offlineReconciliation,observedOffline;
+    private final boolean offlineReconciliation,observedOffline,discordManaged;
+    private volatile String managedJson="{}";
     private final String authmeRealm;
     private final java.util.concurrent.Semaphore rankSlots=new java.util.concurrent.Semaphore(4),providerSlots=new java.util.concurrent.Semaphore(4);
     private final Map<UUID,Map<String,InheritanceNode>> owned=new HashMap<>();
     LuckPermsRoles(OrionBridge plugin,YamlConfiguration cfg){
         this.plugin=plugin;
+        discordManaged=cfg.getBoolean("roles.discord-managed",true);
         offlineReconciliation=cfg.getBoolean("roles.offline-reconciliation",true);
         observedOffline=cfg.getBoolean("roles.offline-observed-identities",false);
         authmeRealm=cfg.getString("verification.authme-realm","");
@@ -46,7 +48,7 @@ final class LuckPermsRoles implements AutoCloseable {
     private void flushRankEvents(){
         var gate=plugin.verification();if(gate==null)return;
         boolean all=allDirty.getAndSet(false);
-        long now=System.currentTimeMillis();if(all||now>=nextGraphRefresh){String before=privilegedJson;refreshPrivilegedJson();nextGraphRefresh=now+5000;if(!before.equals(privilegedJson)){all=true;gate.invalidateRankPolicy();}}
+        long now=System.currentTimeMillis();if(all||now>=nextGraphRefresh){String before=privilegedJson,managedBefore=managedJson;refreshPrivilegedJson();nextGraphRefresh=now+5000;if(!before.equals(privilegedJson)||!managedBefore.equals(managedJson)){all=true;gate.invalidateRankPolicy();}}
         if(all)gate.invalidateRankPolicy();
         int budget=128;
         if(all)for(Player p:plugin.getServer().getOnlinePlayers())dirty.add(p.getUniqueId());
@@ -66,15 +68,17 @@ final class LuckPermsRoles implements AutoCloseable {
     }
     /** Local config grants permission to propose a group; its exact graph digest is
      * also bound to the Discord approval and to every signed lease. */
-    String privilegedDigest(String name){
-        if(!privilegedGroups.contains(name)||!groups.contains(name))return null;
+    String privilegedDigest(String name){return graphDigest(name,false);}
+    private String graphDigest(String name,boolean remote){
+        if(remote?!discordManaged:!privilegedGroups.contains(name)||!groups.contains(name))return null;
+        if(!name.matches("[a-z0-9_-]{1,40}"))return null;
         var rows=new TreeSet<String>();
-        if(!privilegedGraph(name,new HashSet<>(),rows,0))return null;
+        if(!privilegedGraph(name,new HashSet<>(),rows,0,remote))return null;
         try{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(String.join("\n",rows).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
         catch(java.security.GeneralSecurityException e){throw new IllegalStateException(e);}
     }
-    private boolean privilegedGraph(String name,Set<String> seen,Set<String> rows,int depth){
-        if(depth>12||!groups.contains(name)||!seen.add(name)||rows.size()>2000)return false;
+    private boolean privilegedGraph(String name,Set<String> seen,Set<String> rows,int depth,boolean remote){
+        if(depth>12||!remote&&!groups.contains(name)||!seen.add(name)||rows.size()>2000)return false;
         Group group=api.getGroupManager().getGroup(name);if(group==null)return false;
         try{
             for(Node node:group.getNodes()){
@@ -84,10 +88,10 @@ final class LuckPermsRoles implements AutoCloseable {
                 String key=node.getKey().toLowerCase(Locale.ROOT);
                 rows.add(name+"|"+key+"|"+node.getValue());
                 if(!node.getValue())continue;
-                if(node instanceof InheritanceNode i){if(!privilegedGraph(i.getGroupName(),seen,rows,depth+1))return false;continue;}
+                if(node instanceof InheritanceNode i){if(!privilegedGraph(i.getGroupName(),seen,rows,depth+1,remote))return false;continue;}
                 if(key.startsWith("prefix.")||key.startsWith("suffix.")||key.startsWith("meta.")||key.startsWith("weight."))continue;
                 // Never delegate permission administration, OP, arbitrary command execution or bridge control.
-                if(key.contains("*")||key.startsWith("luckperms.")||key.startsWith("orionbridge.")||key.startsWith("bukkit.command.op")||key.startsWith("minecraft.command.op")||key.startsWith("minecraft.command.execute")||key.startsWith("minecraft.command.function")||key.startsWith("minecraft.command.schedule")||!(privilegedPermissions.contains(key)||permissions.contains(key)))return false;
+                if(key.contains("*")||key.startsWith("luckperms.")||key.startsWith("orionbridge.")||key.startsWith("bukkit.command.op")||key.startsWith("minecraft.command.op")||key.startsWith("minecraft.command.execute")||key.startsWith("minecraft.command.function")||key.startsWith("minecraft.command.schedule")||key.startsWith("bukkit.command.reload")||key.startsWith("minecraft.command.reload")||key.startsWith("minecraft.command.stop")||key.startsWith("bukkit.command.stop")||key.startsWith("minecraft.command.datapack")||key.startsWith("minecraft.command.debug")||key.startsWith("minecraft.command.transfer")||key.startsWith("minecraft.command.deop")||key.startsWith("bukkit.command.deop")||key.startsWith("essentials.sudo")||key.startsWith("essentials.op")||key.startsWith("essentials.eco")||!remote&&!(privilegedPermissions.contains(key)||permissions.contains(key)))return false;
             }
             return true;
         }finally{seen.remove(name);}
@@ -97,13 +101,18 @@ final class LuckPermsRoles implements AutoCloseable {
         var rows=new ArrayList<String>();
         privilegedGroups.stream().sorted().limit(20).forEach(name->{String digest=privilegedDigest(name);if(digest!=null)rows.add(OrionBridge.quote(name)+":"+OrionBridge.quote(digest));});
         privilegedJson="{"+String.join(",",rows)+"}";
+        var managed=new ArrayList<String>();
+        if(discordManaged)api.getGroupManager().getLoadedGroups().stream().map(Group::getName).filter(n->n.matches("[a-z0-9_-]{1,40}")).sorted().limit(100).forEach(name->{String digest=graphDigest(name,true);if(digest!=null)managed.add(OrionBridge.quote(name)+":"+OrionBridge.quote(digest));});
+        managedJson="{"+String.join(",",managed)+"}";
     }
+    boolean discordManaged(){return discordManaged;}
+    String managedGroupsJson(){return managedJson;}
     static boolean validToken(String token){return token.matches("[a-z0-9_-]{1,40}|![a-z0-9_-]{1,40}:[a-f0-9]{64}");}
     private static String groupName(String token){return token.startsWith("!")?token.substring(1,token.indexOf(':')):token;}
     private boolean allowedToken(String token){
         if(!validToken(token))return false;
         String name=groupName(token);
-        if(token.startsWith("!")){String digest=privilegedDigest(name);return digest!=null&&token.equals("!"+name+":"+digest);}
+        if(token.startsWith("!")){String digest=graphDigest(name,true);if(digest!=null&&token.equals("!"+name+":"+digest))return true;digest=privilegedDigest(name);return digest!=null&&token.equals("!"+name+":"+digest);}
         return !privilegedGroups.contains(name)&&safe(name,new HashSet<>(),0);
     }
     String availableGroups(){

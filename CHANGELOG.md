@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.17 — Discord-managed ranks
+
+- Discover eligible LuckPerms group graphs automatically for signed, Discord-managed mappings. Legacy local allowlists remain compatible; dangerous wildcard and control permissions are still refused.
+- Show checking, authorized and unlinked chat feedback after authentication. Required linking remains restricted; optional checks release the temporary restriction after a signed unlinked result or a bounded outage wait.
+
+
 ## 2.0.0-alpha.16 — privileged rank leases and rank events
 
 - Add locally approved, exact-permission privileged groups with graph fingerprints in signed leases. Ordinary grants remain restricted; no wildcard, OP or permission administration grants.

@@ -2,7 +2,7 @@
 # Edit these MiniMessage strings to change wording, colors and formatting.
 # Keep dynamic placeholders intact. User-provided values are inserted literally.
 # /ob reload applies changes. The security checks never depend on wording.
-theme-version: 6
+theme-version: 7
 commands:
   unknown: '<red>✗ Unknown OrionBridge command.</red> <gray>Use /ob help.</gray>'
   denied: '<red>✗ You cannot use this command right now.</red> <gray>Check your permissions, verification and enabled features.</gray>'
@@ -34,6 +34,11 @@ services:
   luckperms: LuckPerms audit
   recovery: CoreProtect recovery
 verification:
+  checking: '<gray>Checking Discord Account Link…</gray>'
+  check-authorized: '<green>✓ Authorization Confirmed.</green>'
+  check-unlinked: '<red>✗ You are not yet linked.</red>'
+  check-delayed-required: '<yellow>Authorization check is taking longer than expected. Gameplay remains restricted.</yellow>'
+  check-delayed-optional: '<yellow>Authorization check is taking longer than expected. You may play while we retry.</yellow>'
   # Feedback appears both in the refreshed interface and private player chat.
   feedback-refresh: '<green>Refreshed.</green>'
   feedback-request: '<yellow>Code requested. Waiting for OrionBot.</yellow>'

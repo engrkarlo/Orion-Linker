@@ -71,7 +71,7 @@ public final class OrionBridge extends JavaPlugin {
     private volatile String setupStatus="{}";
     String setupStatus(){return setupStatus;}
     void signal(String lane){var current=session;if(current!=null&&current.pull!=null)current.pull.signal(lane);}
-    private void publishSetupStatus(){setupStatus="{\"transport\":"+quote(session==null||session.pull==null?"OFF":session.pull.transport())+",\"audit\":"+(audit!=null)+",\"control\":"+(control!=null)+",\"linking\":"+(verification!=null)+",\"forced\":"+(verification!=null&&verification.forced())+",\"chat\":"+(chat!=null)+",\"chatRequireLink\":"+(chat==null||chat.requiresLink())+",\"guard\":"+(guard!=null)+",\"roles\":"+(roles!=null)+",\"recovery\":"+(recovery!=null)+",\"rankGroups\":"+(roles==null?"[]":roles.availableGroups())+",\"privilegedGroups\":"+(roles==null?"{}":roles.privilegedGroupsJson())+"}";}
+    private void publishSetupStatus(){setupStatus="{\"transport\":"+quote(session==null||session.pull==null?"OFF":session.pull.transport())+",\"audit\":"+(audit!=null)+",\"control\":"+(control!=null)+",\"linking\":"+(verification!=null)+",\"forced\":"+(verification!=null&&verification.forced())+",\"chat\":"+(chat!=null)+",\"chatRequireLink\":"+(chat==null||chat.requiresLink())+",\"guard\":"+(guard!=null)+",\"roles\":"+(roles!=null)+",\"recovery\":"+(recovery!=null)+",\"rankGroups\":"+(roles==null?"[]":roles.availableGroups())+",\"privilegedGroups\":"+(roles==null?"{}":roles.privilegedGroupsJson())+",\"discordRankConfig\":"+(roles!=null&&roles.discordManaged())+",\"managedGroups\":"+(roles==null?"{}":roles.managedGroupsJson())+"}";}
     private OrionGuard retainedGuard;
     private record Settings(String mode, String transport, URI endpoint, String bind, int port, String token, int seconds, boolean hideVanished, boolean respectListing, boolean savedSkins) {}
     private static final class Session {
@@ -126,7 +126,7 @@ public final class OrionBridge extends JavaPlugin {
             if(settings.mode().equals("pull")&&cfg.getBoolean("audit.enabled",false)){
                 try{audit=new SecurityAudit(this,cfg);}catch(Exception e){if(strict)throw e;getLogger().warning("Audit feed inactive: check audit scope, signing key and storage.");}
             }
-            if(settings.mode().equals("pull")&&cfg.getBoolean("roles.enabled",false)&&getServer().getPluginManager().isPluginEnabled("LuckPerms"))try{roles=new LuckPermsRoles(this,cfg);}catch(LinkageError|RuntimeException e){if(strict)throw e;getLogger().warning("LuckPerms role sync unavailable.");}
+            if(settings.mode().equals("pull")&&(cfg.getBoolean("roles.enabled",false)||cfg.getBoolean("roles.discord-managed",true)&&cfg.getBoolean("control.enabled",false)&&cfg.getBoolean("verification.setup-complete",false))&&getServer().getPluginManager().isPluginEnabled("LuckPerms"))try{roles=new LuckPermsRoles(this,cfg);}catch(LinkageError|RuntimeException e){if(strict)throw e;getLogger().warning("LuckPerms role sync unavailable.");}
             if(cfg.getBoolean("verification.enabled",false)&&cfg.getBoolean("verification.setup-complete",false)){
                 try{verification=new VerificationGate(this,cfg,challengeState);}
                 catch(Exception e){if(strict)throw e;getLogger().severe("Identity setup could not initialize. Check verification configuration.");if(forceRequested(cfg))installVerificationFallback();}
