@@ -22,7 +22,7 @@ final class PullHttp implements AutoCloseable {
     private final byte[] authorization;
     private final java.util.function.Consumer<String> connected;
     private final java.util.concurrent.atomic.AtomicLong lastSuccess=new java.util.concurrent.atomic.AtomicLong();
-    private void connection(){long now=System.currentTimeMillis(),before=lastSuccess.getAndSet(now);if(before==0||now-before>90000)connected.accept("Authenticated bridge request accepted");}
+    private void connection(){long now=System.currentTimeMillis(),before=lastSuccess.getAndSet(now);if(before==0||now-before>90000)try{connected.accept("Authenticated bridge request accepted");}catch(RuntimeException ignored){}}
     private volatile Snapshot latest;
     private final RequestAdmission admission=new RequestAdmission();
     boolean quiesce(){return admission.quiesce();}

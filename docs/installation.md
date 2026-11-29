@@ -2,7 +2,7 @@
 
 ## New server
 
-**You need:** Paper 26.3, Java 25, OrionBot 1.9.0-alpha.2, a registered Java server in `/mcserver manage`, a spare hosting allocation and a public HTTPS reverse proxy. OrionBot needs no inbound port.
+**You need:** Paper 26.3, Java 25, OrionBot 1.9.0-alpha.3, a registered Java server in `/mcserver manage`, a spare hosting allocation and a public HTTPS reverse proxy. OrionBot needs no inbound port.
 
 1. Install the matching plugin JAR and start the server. In `plugins/OrionBridge/config.yml`, set the allocated **port** (not the Minecraft port). Keep `mode: pull`, `transport: AUTO`, and the default bind unless the host requires another.
 2. Configure the proxy to that allocation. Use a valid public certificate on port 443; forward HTTP and WebSocket upgrades, Authorization, X-Orion-* headers, and request bodies. Do not cache bridge requests. If the provider cannot upgrade WebSockets, HTTPS still works.

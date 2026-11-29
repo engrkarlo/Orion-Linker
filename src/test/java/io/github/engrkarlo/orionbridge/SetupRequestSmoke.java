@@ -24,6 +24,10 @@ final class SetupRequestSmoke {
             durable=new SetupRequest(file);check(durable.stage(secret+suffix+"\nCREDENTIALS\n"+claim,token,t,true).id().equals(p2.id()));check(durable.stage(secret+suffix+"\nCREDENTIALS\n"+a,token,t,true)==null);check(durable.pending(p2.id(),a,t)==null);check(durable.pending(p2.id(),token,t)!=null);
             durable.approve(p2,token,t);durable=new SetupRequest(file);check(durable.claim(p2.id(),claim,token,t));check(!durable.claim(p2.id(),claim,a,t));
             durable.cancel();check(!new SetupRequest(file).claim(p2.id(),claim,token,t));
+            String limited=durable.open(t,token);check(limited.length()==6);
+            String wrong=limited.equals("a1b2c3")?"d4e5f6":"a1b2c3";
+            for(int n=0;n<8;n++){check(durable.stage(wrong+suffix+"\nCREDENTIALS\n"+claim,token,t,true)==null);durable=new SetupRequest(file);}
+            check(durable.stage(limited+suffix+"\nCREDENTIALS\n"+claim,token,t,true)==null);
         }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(folder);}
         System.out.println("SetupRequestSmoke passed");
     }

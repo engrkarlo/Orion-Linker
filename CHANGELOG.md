@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — linking experience fixes
+## 2.0.0-alpha.10 — linking experience fixes
 
 - Six-character mixed alphanumeric player and console codes, with legacy in-flight code compatibility and bounded guessing attempts.
 - Reopen Java dialogs, Bedrock forms and inventory screens after a click; refresh checks the current authenticated session rather than stale request details. Regenerate and confirm retain strict request checks and display success/error feedback.

@@ -58,7 +58,6 @@ final class VerificationMenus implements Listener,AutoCloseable {
     private Component label(YamlConfiguration theme,Action a,VerificationState.Session s,String invite){return formatted(theme,"buttons."+a.label()+".name",a.label(),s,invite);}
     void show(Player p,VerificationState.Session s,String invite,Component notice,Runnable request,Runnable refresh,Runnable confirm,Runnable close){
         if(!open)return;
-        if(!invite.isBlank()&&!s.verified(System.currentTimeMillis())&&notice.equals(Component.empty()))p.sendMessage(plugin.messages().render("verification.invite","invite",invite).clickEvent(ClickEvent.openUrl(invite)));
         var edition=Bedrock.detect(p);
         if(edition==Bedrock.Detection.BEDROCK){
             Screen sc=screen(bedrock,s,invite,notice,request,refresh,confirm,close);var legacy=LegacyComponentSerializer.legacySection();

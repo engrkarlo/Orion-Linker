@@ -151,6 +151,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         }
         if(args.length==0||args.length==1&&Set.of("account","help").contains(args[0].toLowerCase(Locale.ROOT))){show(p);return true;}
         if(args.length==1&&args[0].equalsIgnoreCase("link")){
+            if(!invite.isBlank()&&!authorized(p.getUniqueId()))p.sendMessage(plugin.messages().render("verification.invite","invite",invite).clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(invite)));
             long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&(s.verified(now)||s.linked()!=null)){show(p,s.verified(now)?"verification.feedback-linked":"verification.feedback-refresh");return true;}
             if(s!=null&&s.request()==null){var next=state.request(p.getUniqueId(),now);if(next!=s){cachedSnapshot=null;plugin.signal("verification");show(p,"verification.feedback-request");return true;}}
             show(p);return true;
