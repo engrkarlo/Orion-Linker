@@ -27,29 +27,43 @@ final class RenderAssets {
         }
         void merge(Map<String,byte[]> files){files.forEach(this::put);}
         void read(String name,InputStream input)throws IOException{if(asset(name)&&size<TOTAL_MAX)put(name,input.readNBytes(FILE_MAX+1));}
-        void directory(Path root)throws IOException{
+        Set<String> referencedTextures(){
+            Set<String> needed=new HashSet<>();
+            for(var e:data.entrySet()){if(!e.getKey().endsWith(".json"))continue;try{
+                JsonArray providers=JsonParser.parseString(new String(e.getValue(),java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("providers");
+                if(providers==null)continue;for(JsonElement provider:providers){if(needed.size()>=ENTRY_MAX)break;JsonObject p=provider.getAsJsonObject();if(p.has("type")&&p.get("type").getAsString().replace("minecraft:","").equals("bitmap")&&p.has("file")){String name=texture(p.get("file").getAsString());if(asset(name))needed.add(name);}}
+            }catch(RuntimeException ignored){}}
+            return needed;
+        }
+        void directory(Path root,boolean fonts,Set<String> needed)throws IOException{
             if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(root))return;
             Path real=root.toRealPath();Path assets=root.resolve("assets");
-            if(!Files.isDirectory(assets,LinkOption.NOFOLLOW_LINKS))return;
-            try(var paths=Files.walk(assets,12)){
-                var iter=paths.iterator();int seen=0;
-                while(iter.hasNext()&&seen++<24000&&size<TOTAL_MAX&&!Thread.currentThread().isInterrupted()){
-                    Path p=iter.next();String name=root.relativize(p).toString().replace('\\','/');
-                    if(!asset(name)||!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||!p.toRealPath().startsWith(real)||Files.size(p)>FILE_MAX)continue;
+            if(!fonts){for(String name:needed){if(size>=TOTAL_MAX||Thread.currentThread().isInterrupted())break;Path file=root.resolve(name);if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)&&name.startsWith("assets/minecraft/"))file=root.resolve(name.substring("assets/minecraft/".length()));
+                if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)&&file.toRealPath().startsWith(real)&&Files.size(file)<=FILE_MAX)try(InputStream in=Files.newInputStream(file)){read(name,in);}
+            }return;}
+            var folders=new ArrayList<Path>();if(Files.isDirectory(assets,LinkOption.NOFOLLOW_LINKS))try(var paths=Files.list(assets)){for(Path ns:paths.sorted().limit(128).toList())if(!Files.isSymbolicLink(ns))folders.add(ns.resolve("font"));}
+            folders.add(root.resolve("font"));
+            for(Path folder:folders){if(!Files.isDirectory(folder,LinkOption.NOFOLLOW_LINKS))continue;try(var paths=Files.walk(folder,8)){
+                var iter=paths.iterator();int seen=0;while(iter.hasNext()&&seen++<2048&&size<TOTAL_MAX&&!Thread.currentThread().isInterrupted()){
+                    Path p=iter.next();String name=root.relativize(p).toString().replace('\\','/');if(name.startsWith("font/"))name="assets/minecraft/"+name;
+                    if(!name.endsWith(".json")||!asset(name)||!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||!p.toRealPath().startsWith(real)||Files.size(p)>FILE_MAX)continue;
                     try(InputStream in=Files.newInputStream(p)){read(name,in);}
                 }
-            }
+            }}
         }
-        void zip(Path zip)throws IOException{
+        void zip(Path zip,boolean fonts,Set<String> needed)throws IOException{
             if(!Files.isRegularFile(zip,LinkOption.NOFOLLOW_LINKS)||Files.size(zip)>256L*1024*1024)return;
             try(ZipFile z=new ZipFile(zip.toFile())){
+                if(!fonts){for(String name:needed){if(size>=TOTAL_MAX||Thread.currentThread().isInterrupted())break;ZipEntry e=z.getEntry(name);if(valid(e))try(InputStream in=z.getInputStream(e)){read(name,in);}}return;}
                 var entries=z.entries();int seen=0;
                 while(entries.hasMoreElements()&&seen++<24000&&size<TOTAL_MAX&&!Thread.currentThread().isInterrupted()){
-                    ZipEntry e=entries.nextElement();if(e.isDirectory()||!asset(e.getName())||e.getSize()<0||e.getSize()>FILE_MAX||e.getCompressedSize()<=0||e.getSize()>e.getCompressedSize()*200L)continue;
+                    ZipEntry e=entries.nextElement();if(!e.getName().endsWith(".json")||!e.getName().contains("/font/")||!valid(e))continue;
                     try(InputStream in=z.getInputStream(e)){read(e.getName(),in);}
                 }
             }
         }
+        private boolean valid(ZipEntry e){return e!=null&&!e.isDirectory()&&asset(e.getName())&&e.getSize()>=0&&e.getSize()<=FILE_MAX&&e.getCompressedSize()>0&&e.getSize()<=e.getCompressedSize()*200L;}
+
     }
     static BufferedImage png(byte[] bytes,int max)throws IOException{
         if(bytes==null||bytes.length>FILE_MAX||bytes.length<8||bytes[0]!=(byte)137||bytes[1]!=80||bytes[2]!=78||bytes[3]!=71)return null;
@@ -62,7 +76,7 @@ final class RenderAssets {
     private RenderAssets(Map<GlyphKey,Glyph> glyphs,int fonts,int skipped){this.glyphs=Map.copyOf(glyphs);this.fonts=fonts;this.skipped=skipped;}
     static RenderAssets empty(){return new RenderAssets(Map.of(),0,0);}
     static RenderAssets build(Map<String,byte[]> bytes){
-        Map<GlyphKey,Glyph> result=new HashMap<>();Map<String,BufferedImage> images=new HashMap<>();int fonts=0,skipped=0,pixels=0;
+        Map<GlyphKey,Glyph> result=new HashMap<>();Map<String,BufferedImage> images=new HashMap<>();Map<String,List<String>> references=new HashMap<>();int fonts=0,skipped=0,pixels=0;
         for(var entry:bytes.entrySet()){
             String path=entry.getKey();if(!path.endsWith(".json")||!path.contains("/font/"))continue;
             if(fonts++>=128)break;
@@ -78,6 +92,7 @@ final class RenderAssets {
                             for(var e:p.getAsJsonObject("advances").entrySet()){if(result.size()>=8192)break;int[] c=e.getKey().codePoints().toArray();if(c.length==1)result.putIfAbsent(new GlyphKey(key,c[0]),new Glyph(null,0,0,0,Math.max(-64,Math.min(64,e.getValue().getAsInt()))));}
                             continue;
                         }
+                        if(type.equals("reference")){String ref=p.get("id").getAsString();references.computeIfAbsent(key,k->new ArrayList<>()).add(ref.contains(":")?ref:"minecraft:"+ref);continue;}
                         if(!type.equals("bitmap")){skipped++;continue;}
                         String file=texture(p.get("file").getAsString());BufferedImage image=images.get(file);
                         if(image==null){image=png(bytes.get(file),1024);if(image==null||pixels+(long)image.getWidth()*image.getHeight()>4_194_304){skipped++;continue;}pixels+=image.getWidth()*image.getHeight();images.put(file,image);}
@@ -97,6 +112,7 @@ final class RenderAssets {
                 }
             }catch(RuntimeException ignored){skipped++;}
         }
+        for(int round=0;round<8&&result.size()<8192;round++){int before=result.size();var snapshot=new ArrayList<>(result.entrySet());for(var entry:references.entrySet())for(String ref:entry.getValue())for(var g:snapshot){if(result.size()>=8192)break;if(g.getKey().font().equals(ref))result.putIfAbsent(new GlyphKey(entry.getKey(),g.getKey().cp()),g.getValue());}if(result.size()==before)break;}
         return new RenderAssets(result,fonts,skipped);
     }
     Glyph glyph(String font,int cp){return glyphs.get(new GlyphKey(font,cp));}

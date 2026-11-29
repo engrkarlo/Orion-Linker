@@ -454,10 +454,23 @@ public final class OrionBridge extends JavaPlugin {
             if(p.hasPermission("orionbridge.hide")||(current.settings.hideVanished()&&p.getMetadata("vanished").stream().anyMatch(v->v.asBoolean()))||(current.settings.respectListing()&&!p.isAllowingServerListings()))continue;
             count++;if(list.size()>=80)continue;
             String texture="";try{texture=textureId(p.getPlayerProfile().getTextures().getSkin());}catch(RuntimeException ignored){}if(texture.isEmpty())texture=observedTexture(p.getUniqueId());
-            var name=p.playerListName();if(name==null)name=net.kyori.adventure.text.Component.text(p.getName());
-            list.add(new OrionRender.Person(p.getName(),OrionRender.spans(name),texture,Math.max(0,p.getPing())));
+            var name=p.playerListName();if(name==null)name=net.kyori.adventure.text.Component.text(p.getName());int weight=0;
+            if(getServer().getPluginManager().isPluginEnabled("LuckPerms"))try{
+                var api=net.luckperms.api.LuckPermsProvider.get();var user=api.getUserManager().getUser(p.getUniqueId());
+                if(user!=null){
+                    var group=api.getGroupManager().getGroup(user.getPrimaryGroup());if(group!=null)weight=group.getWeight().orElse(0);
+                    if(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(name).equals(p.getName())){
+                        String prefix=user.getCachedData().getMetaData().getPrefix();
+                        if(prefix!=null&&!prefix.isBlank()&&prefix.length()<=256){
+                            var formatted=prefix.contains("§")?net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(prefix):prefix.contains("&")?net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().deserialize(prefix):prefix.contains("<")?net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(prefix):net.kyori.adventure.text.Component.text(prefix);
+                            name=formatted.append(name);
+                        }
+                    }
+                }
+            }catch(RuntimeException|LinkageError ignored){}
+            list.add(new OrionRender.Person(p.getName(),OrionRender.spans(name),texture,Math.max(0,p.getPing()),weight));
         }
-        list.sort(java.util.Comparator.comparing(OrionRender.Person::name,String.CASE_INSENSITIVE_ORDER));
+        list.sort(java.util.Comparator.comparingInt(OrionRender.Person::weight).reversed().thenComparing(OrionRender.Person::name,String.CASE_INSENSITIVE_ORDER));
         return new OrionRender.Roster(title,count,getServer().getMaxPlayers(),List.copyOf(list));
     }
     private void collect(Session current) {

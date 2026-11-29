@@ -21,12 +21,13 @@ import javax.imageio.ImageIO;
 /** Render work is on one independent bounded worker; no asset/network reads in gameplay ticks. */
 final class OrionRender implements AutoCloseable,Listener {
     record Span(String text,String font,int rgb){}
-    record Person(String name,List<Span> spans,String texture,int ping){}
+    record Person(String name,List<Span> spans,String texture,int ping,int weight){}
     record Roster(String title,int count,int max,List<Person> players){}
     record Result(long at,String json){}
     private final OrionBridge plugin;
     private final List<Path> roots=new ArrayList<>();
     private final List<String> providers=new ArrayList<>();
+    private Path oraxenSettings;
     private final ConcurrentMap<String,Map<String,byte[]>> generated=new ConcurrentHashMap<>();
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"OrionRender");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
     private final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
@@ -47,7 +48,7 @@ final class OrionRender implements AutoCloseable,Listener {
     }
     private void hook(String name,String event,java.util.function.Consumer<Event> handler,String folder){
         Plugin p=plugin.getServer().getPluginManager().getPlugin(name);if(p==null||!p.isEnabled())return;
-        providers.add(name);roots.add(p.getDataFolder().toPath().resolve(folder));
+        providers.add(name);roots.add(p.getDataFolder().toPath().resolve(folder));if(name.equals("Oraxen"))oraxenSettings=p.getDataFolder().toPath().resolve("settings.yml");
         try{
             Class<? extends Event> type=Class.forName(event,false,p.getClass().getClassLoader()).asSubclass(Event.class);
             plugin.getServer().getPluginManager().registerEvent(type,this,EventPriority.MONITOR,(listener,e)->{if(closed)return;try{handler.accept(e);}catch(RuntimeException|LinkageError ignored){}finally{dirty=true;result=null;}},plugin);
@@ -60,12 +61,17 @@ final class OrionRender implements AutoCloseable,Listener {
     private void oraxen(Event event){
         try{
             RenderAssets.Bytes files=new RenderAssets.Bytes();Object output=call(event,"getOutput");
-            if(output instanceof Iterable<?> it){int seen=0;for(Object entry:it){if(++seen>RenderAssets.ENTRY_MAX||files.size>=8*1024*1024)break;String name=String.valueOf(call(entry,"getPath"));if(!RenderAssets.asset(name))continue;
-                Object stream=call(entry,"getInputStream");if(!(stream instanceof ByteArrayInputStream in))continue;
-                synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}
-            }}
+            if(output instanceof Iterable<?> it){
+                var byName=new LinkedHashMap<String,Object>();int seen=0;for(Object entry:it){if(++seen>24000)break;String name=String.valueOf(call(entry,"getPath"));if(RenderAssets.asset(name)&&byName.size()<8192)byName.put(name,entry);}
+                for(var entry:byName.entrySet())if(entry.getKey().endsWith(".json")&&files.size<8*1024*1024)copyVirtual(files,entry.getKey(),entry.getValue());
+                for(String name:files.referencedTextures()){if(files.size>=8*1024*1024)break;Object entry=byName.get(name);if(entry!=null)copyVirtual(files,name,entry);}
+            }
             if(!files.data.isEmpty())generated.put("Oraxen",Map.copyOf(files.data));
         }catch(ReflectiveOperationException|IOException|RuntimeException ignored){}
+    }
+    private void copyVirtual(RenderAssets.Bytes files,String name,Object entry)throws ReflectiveOperationException,IOException{
+        Object stream=call(entry,"getInputStream");if(!(stream instanceof ByteArrayInputStream in))return;
+        synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}
     }
     /** Nexo exposes Creative's public resource pack object before obfuscation. Only referenced bitmap textures are copied. */
     private void nexo(Event event){
@@ -76,7 +82,10 @@ final class OrionRender implements AutoCloseable,Listener {
             RenderAssets.Bytes files=new RenderAssets.Bytes();Set<String> needed=new HashSet<>();int count=0;
             for(Object font:fs){if(++count>128)break;String key=String.valueOf(call(font,"key"));String[] parts=key.split(":",2);if(parts.length!=2)continue;JsonArray providers=new JsonArray();Object raw=call(font,"providers");
                 if(raw instanceof Iterable<?> ps){int n=0;for(Object p:ps){if(++n>512)break;try{
-                    JsonObject j=new JsonObject();String file=String.valueOf(call(p,"file"));Object chars=call(p,"characters");if(!(chars instanceof Iterable<?> rows))continue;
+                    JsonObject j=new JsonObject();
+                    try{Object advance=call(p,"advances");if(advance instanceof Map<?,?> m){JsonObject values=new JsonObject();int limit=0;for(var value:m.entrySet()){if(++limit>8192)break;if(value.getValue() instanceof Number number)values.addProperty(String.valueOf(value.getKey()),number.intValue());}j.addProperty("type","space");j.add("advances",values);providers.add(j);continue;}}catch(ReflectiveOperationException ignored){}
+                    try{Object ref=call(p,"id");if(ref!=null){j.addProperty("type","reference");j.addProperty("id",String.valueOf(ref));providers.add(j);continue;}}catch(ReflectiveOperationException ignored){}
+                    String file=String.valueOf(call(p,"file"));Object chars=call(p,"characters");if(!(chars instanceof Iterable<?> rows))continue;
                     j.addProperty("type","bitmap");j.addProperty("file",file);j.addProperty("height",((Number)call(p,"height")).intValue());j.addProperty("ascent",((Number)call(p,"ascent")).intValue());JsonArray a=new JsonArray();for(Object row:rows){if(a.size()>=128)break;a.add(String.valueOf(row));}j.add("chars",a);providers.add(j);needed.add(RenderAssets.texture(file));
                 }catch(ReflectiveOperationException|RuntimeException ignored){}}}
                 JsonObject fontJson=new JsonObject();fontJson.add("providers",providers);files.put("assets/"+parts[0]+"/font/"+parts[1]+".json",fontJson.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -88,24 +97,35 @@ final class OrionRender implements AutoCloseable,Listener {
             if(!files.data.isEmpty())generated.put("Nexo",Map.copyOf(files.data));
         }catch(ReflectiveOperationException|RuntimeException ignored){}
     }
+    private Path oraxenExport(){
+        if(oraxenSettings==null||!Files.isRegularFile(oraxenSettings,LinkOption.NOFOLLOW_LINKS))return null;
+        try{if(Files.size(oraxenSettings)>1024*1024)return null;
+            var config=org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(oraxenSettings.toFile());String value=config.getString("Pack.generation.unprotected-location","");
+            if(value.isBlank())return null;Path path=Path.of(value).toAbsolutePath().normalize(),server=Path.of(".").toRealPath();if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)&&path.toRealPath().startsWith(server)&&path.getFileName().toString().endsWith(".zip"))return path;
+        }catch(IOException|RuntimeException ignored){}return null;
+    }
     private void refreshAssets(){
         long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;
         boolean invalidated=dirty;dirty=false;lastScan=now;
         Map<String,Long> stamps=new HashMap<>();for(Path root:roots)try{if(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)){try(var paths=Files.walk(root,12)){var it=paths.iterator();int scanned=0;while(it.hasNext()&&scanned++<24000){Path p=it.next();if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){String name=p.getFileName().toString();if(name.endsWith(".json")||name.endsWith(".png")||name.endsWith(".zip"))stamps.put(p.toString(),Files.getLastModifiedTime(p,LinkOption.NOFOLLOW_LINKS).toMillis()^Files.size(p));}}}}}catch(IOException|RuntimeException ignored){}
+        Path official=oraxenExport();if(official!=null)try{stamps.put(official.toString(),Files.getLastModifiedTime(official,LinkOption.NOFOLLOW_LINKS).toMillis()^Files.size(official));}catch(IOException ignored){}
         if(!invalidated&&stamps.equals(scanStamps))return;scanStamps=Map.copyOf(stamps);
-        RenderAssets.Bytes bytes=new RenderAssets.Bytes();int sources=0,errors=0;
-        for(Path root:roots){
-            try{if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))continue;
-                bytes.directory(root);
-                // Only explicitly readable local exports and administrator imports. Never open a protected distribution ZIP.
-                try(var stream=Files.list(root)){for(Path p:stream.sorted().limit(128).toList()){
-                    String n=p.getFileName().toString().toLowerCase(Locale.ROOT);
-                    if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)&&(n.equals("generated")||n.equals("resourcepack")||n.equals("readable")||n.equals("uncompressed")||root.endsWith("render-packs")))bytes.directory(p);
-                    else if(n.endsWith(".zip")&&(root.endsWith("render-packs")||n.contains("readable")||n.contains("unobfuscated")||n.contains("uncompressed")))bytes.zip(p);
-                }}sources++;
-            }catch(IOException|RuntimeException e){errors++;}
-        }
-        for(String provider:List.of("Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null){bytes.merge(files);sources++;}}
+        RenderAssets.Bytes bytes=new RenderAssets.Bytes();int sources=0,errors=0;var directories=new ArrayList<Path>();var archives=new ArrayList<Path>();
+        for(Path root:roots){try{if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))continue;directories.add(root);
+            try(var stream=Files.list(root)){for(Path p:stream.sorted().limit(128).toList()){
+                String n=p.getFileName().toString().toLowerCase(Locale.ROOT);
+                if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)&&(n.equals("generated")||n.equals("resourcepack")||n.equals("readable")||n.equals("uncompressed")||root.endsWith("render-packs")))directories.add(p);
+                else if(n.endsWith(".zip")&&(root.endsWith("render-packs")||n.contains("readable")||n.contains("unobfuscated")||n.contains("unprotected")||n.contains("uncompressed")))archives.add(p);
+            }}
+        }catch(IOException|RuntimeException e){errors++;}}
+        if(official!=null&&!archives.contains(official))archives.add(official);
+        for(Path root:directories)try{bytes.directory(root,true,Set.of());sources++;}catch(IOException|RuntimeException e){errors++;}
+        for(Path zip:archives)try{bytes.zip(zip,true,Set.of());sources++;}catch(IOException|RuntimeException e){errors++;}
+        for(String provider:List.of("Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null){files.forEach((name,data)->{if(name.endsWith(".json"))bytes.put(name,data);});sources++;}}
+        Set<String> needed=bytes.referencedTextures();
+        for(Path root:directories)try{bytes.directory(root,false,needed);}catch(IOException|RuntimeException e){errors++;}
+        for(Path zip:archives)try{bytes.zip(zip,false,needed);}catch(IOException|RuntimeException e){errors++;}
+        for(String provider:List.of("Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null)files.forEach((name,data)->{if(needed.contains(name))bytes.put(name,data);});}
         assets=RenderAssets.build(bytes.data);
         status="{\"state\":\"READY\",\"providers\":"+providers.size()+",\"sources\":"+sources+",\"glyphs\":"+assets.glyphs.size()+",\"fonts\":"+assets.fonts+",\"unsupported\":"+assets.skipped+",\"errors\":"+errors+"}";
     }
