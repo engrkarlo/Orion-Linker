@@ -105,9 +105,9 @@ final class VerificationGate implements Listener,AutoCloseable {
                 if(current.verified(now)||current.linked()!=null)feedback="verification.feedback-linked";
                 else if(!same(p,old))feedback="verification.feedback-updated";
                 else{
-                    var next=state.request(p.getUniqueId(),now);
+                    var next=state.requestLocal(p.getUniqueId(),now);
                     if(next==current)feedback="verification.feedback-cooldown";
-                    else{cachedSnapshot=null;plugin.signal("verification");feedback="verification.feedback-request";}
+                    else{cachedSnapshot=null;plugin.signal("verification");feedback=next.hasCode(now)?"verification.feedback-code":"verification.feedback-request";}
                 }
             }
             case "confirm"->{
@@ -133,7 +133,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         // Request automatically only for a fresh authenticated forced session. The
         // host still checks the central link and never issues a code for a linked identity.
         if(force&&s.linked()==null&&s.request()==null){
-            var next=state.request(p.getUniqueId(),now);
+            var next=state.requestLocal(p.getUniqueId(),now);
             if(next!=s){s=next;cachedSnapshot=null;plugin.signal("verification");}
         }
         if(s.verified(now)){
@@ -165,7 +165,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         if(args.length==1&&args[0].equalsIgnoreCase("link")){
             if(!invite.isBlank()&&!authorized(p.getUniqueId()))p.sendMessage(plugin.messages().render("verification.invite","invite",invite).clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(invite)));
             long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&(s.verified(now)||s.linked()!=null)){show(p,s.verified(now)?"verification.feedback-linked":"verification.feedback-refresh");return true;}
-            if(s!=null&&s.request()==null){var next=state.request(p.getUniqueId(),now);if(next!=s){cachedSnapshot=null;plugin.signal("verification");show(p,"verification.feedback-request");return true;}}
+            if(s!=null&&s.request()==null){var next=state.requestLocal(p.getUniqueId(),now);if(next!=s){cachedSnapshot=null;plugin.signal("verification");show(p,next.hasCode(now)?"verification.feedback-code":"verification.feedback-request");return true;}}
             show(p);return true;
         }
         if(args.length==2&&args[0].equalsIgnoreCase("confirm")){
@@ -182,9 +182,9 @@ final class VerificationGate implements Listener,AutoCloseable {
         for(var s:state.snapshot()){
             if(s.identity()==null||rows.size()>=2000)continue;
             String direct=directGroups.get(s.player());
-            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
+            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+(s.hasCode(now)?",\"localCode\":"+q(s.code())+",\"codeUntil\":"+s.codeUntil():"")+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
         }
-        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
+        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"localCodes\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
     }
     private static String q(String v){return OrionBridge.quote(v);}
@@ -212,7 +212,7 @@ final class VerificationGate implements Listener,AutoCloseable {
                 for(String row:rows){
                     if(result.isDone())return;
                     String value="INVALID";
-                    if(row.startsWith("LEASE\n")||row.startsWith("RESTRICT\n")||row.startsWith("OFFER\n")||row.startsWith("RESUME\n")||row.startsWith("CLAIM\n"))try{value=execute(row);}catch(RuntimeException ignored){}
+                    if(row.startsWith("LEASE\n")||row.startsWith("RESTRICT\n")||row.startsWith("OFFER\n")||row.startsWith("RESUME\n")||row.startsWith("CLAIM\n")||row.startsWith("ROTATE\n"))try{value=execute(row);}catch(RuntimeException ignored){}
                     receipts.add(q(value));
                 }
                 result.complete("{\"results\":["+String.join(",",receipts)+"]}");
@@ -233,6 +233,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         switch(fields[0]){
             case "OFFER"->{if(fields.length!=7)return "INVALID";result=state.offer(player,session,identity,UUID.fromString(fields[4]),fields[5],Long.parseLong(fields[6]),now);}
             case "RESUME"->{if(fields.length!=8)return "INVALID";result=state.resume(player,session,identity,fields[4].equals("-")?null:UUID.fromString(fields[4]),UUID.fromString(fields[5]),fields[6],Long.parseLong(fields[7]),now);}
+            case "ROTATE"->{if(fields.length!=5)return "INVALID";result=state.rotateLocal(player,session,identity,UUID.fromString(fields[4]),now);}
             case "CLAIM"->{if(fields.length!=7)return "INVALID";result=state.claim(player,session,identity,UUID.fromString(fields[4]),fields[5],new String(Base64.getUrlDecoder().decode(fields[6]),StandardCharsets.UTF_8),now);}
             case "LEASE"->{
                 if(fields.length<7||fields.length>11)return "INVALID";
@@ -266,9 +267,10 @@ final class VerificationGate implements Listener,AutoCloseable {
             String feedback=null;
             if(linking)feedback="verification.feedback-success";
             else if(("OFFER".equals(fields[0])||"RESUME".equals(fields[0]))&&(prior==null||!prior.hasCode(now)))feedback="verification.feedback-code";
+            else if("ROTATE".equals(fields[0])){feedback=current.hasCode(now)?"verification.feedback-code":"verification.feedback-request";plugin.signal("verification");}
             else if("CLAIM".equals(fields[0])&&(prior==null||prior.claimant()==null))feedback="verification.feedback-claimed";
             boolean interactive=lastShown.containsKey(player);
-            if(("CLAIM".equals(fields[0])&&current.claimant()!=null&&!current.confirmed())||interactive&&(feedback!=null||firstLease||"RESTRICT".equals(fields[0]))||force&&!verified&&"RESTRICT".equals(fields[0]))show(p,feedback);
+            if(("ROTATE".equals(fields[0])&&current.hasCode(now))||("CLAIM".equals(fields[0])&&current.claimant()!=null&&!current.confirmed())||interactive&&(feedback!=null||firstLease||"RESTRICT".equals(fields[0]))||force&&!verified&&"RESTRICT".equals(fields[0]))show(p,feedback);
             else if(linking)plugin.messages().send(p,"verification.feedback-success");
             if(firstLease&&!interactive&&!lobby.restore(p,current.identity()))plugin.messages().send(p,"verification.return-unavailable");
             wasVerified.put(player,verified);

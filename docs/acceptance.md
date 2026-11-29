@@ -39,3 +39,5 @@ Guard protection is a policy layer, not a replacement for permissions, backups a
 - Check alpha.12 forced linking after AuthMe registration/login, namespaced commands, logout, Floodgate login, refresh and regeneration, and already linked joins. Compare request-to-code timing with optional linking; test bursts and proxy fallback. Check direct persistent multi-group observations, transient grant loop prevention and unknown-group behavior.
 
 - Alpha.13: test both linking modes with rank sync on and empty staff/rank fields; submit code during a renewal failure, close and reopen the UI, and verify the identity confirmation appears. Check fresh AuthMe registration and login, reconnect and unlink cleanup.
+
+- Alpha.14: confirm local code appears with the bot offline, but cannot authorize until Discord claim and Minecraft confirmation succeed. Test fresh AuthMe registration/login, regenerate, collision rotation, reconnect, old code rejection and HTTPS fallback. Never log codes.

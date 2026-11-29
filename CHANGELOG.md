@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-alpha.14 — local verification codes
+
+- Generate short codes immediately on authenticated request, preserving cooldowns, expiry and two-sided confirmation. Report live codes only through the existing authenticated signed verification route; support signed collision rotation and legacy host offers.
+
+
 ## 2.0.0-alpha.13 — verification delivery hotfix
 
 - Decode bounded base64url-framed signed verification batches without confusing empty profile/group fields with record separators. Preserve legacy format support.

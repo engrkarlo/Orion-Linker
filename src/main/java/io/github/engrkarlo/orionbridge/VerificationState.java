@@ -10,6 +10,7 @@ final class VerificationState {
         boolean hasCode(long now){return code!=null&&codeUntil>now;}
     }
     private final Map<UUID,Session> sessions=new ConcurrentHashMap<>();
+    private static final java.security.SecureRandom RANDOM=new java.security.SecureRandom();
     private static final int MAX_DETACHED=4096;
     // Only the challenge survives a client disconnect. Never carry over a lease,
     // trusted profile, confirmation click or online session identifier.
@@ -56,6 +57,30 @@ final class VerificationState {
         if(s==null||s.identity()==null||s.verified(now)||s.linked()!=null||s.requestedAt()!=0&&now-s.requestedAt()<10000)return s;
         var next=new Session(player,s.session(),s.identity(),UUID.randomUUID(),null,0,null,null,false,null,0,s.leaseIssued(),now,s.request()!=null);
         sessions.put(player,next);return next;
+    }
+    /** Generate once on the main thread; only authenticated identities can request. */
+    Session requestLocal(UUID player,long now){
+        Session old=get(player),next=request(player,now);
+        if(next==null||next==old)return next;
+        return populateLocal(next,old==null?null:old.code(),now);
+    }
+    private Session populateLocal(Session next,String previous,long now){
+        String code=null;
+        for(int attempt=0;attempt<64;attempt++){
+            String candidate=LinkCode.generate(RANDOM);
+            if(candidate.equals(previous)||sessions.values().stream().anyMatch(s->s.hasCode(now)&&candidate.equals(s.code()))||detached.values().stream().anyMatch(s->s.hasCode(now)&&candidate.equals(s.code())))continue;
+            code=candidate;break;
+        }
+        if(code==null)return next; // bounded fallback to signed host offer
+        var local=new Session(next.player(),next.session(),next.identity(),next.request(),code,now+300000,null,null,false,null,0,next.leaseIssued(),now,next.regenerate());
+        sessions.put(next.player(),local);return local;
+    }
+    String rotateLocal(UUID player,UUID session,String identity,UUID request,long now){
+        Session old=match(player,session,identity);
+        if(old==null||!Objects.equals(old.request(),request)||old.verified(now)||old.linked()!=null||old.claimant()!=null||!old.hasCode(now))return "STALE";
+        // Only one signed rotation can match this request. Preserve ordinary click cooldown.
+        var next=new Session(player,session,identity,UUID.randomUUID(),null,0,null,null,false,null,0,old.leaseIssued(),now,true);
+        sessions.put(player,next);populateLocal(next,old.code(),now);return "APPLIED";
     }
     Session expireChallenge(UUID player,long now){
         Session s=get(player);

@@ -21,6 +21,7 @@ jobs:
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.SanctionSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.VerificationSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.VerificationBatchSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.LocalCodeSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.GuardBudgetSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.GuardContainmentSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.DurableLockdownSmoke
@@ -46,7 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: OrionBridge-Paper-26.3
-          path: target/OrionBridge-2.0.0-alpha.13.jar
+          path: target/OrionBridge-2.0.0-alpha.14.jar
           if-no-files-found: error
   bot:
     runs-on: ubuntu-latest
