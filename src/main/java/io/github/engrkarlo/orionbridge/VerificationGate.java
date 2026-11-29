@@ -252,7 +252,7 @@ final class VerificationGate implements Listener,AutoCloseable {
                 trustUntil=Math.min(trustUntil,Long.parseLong(fields[6]));
                 TaskScope task=fields.length==11?TaskScope.parse(fields[10],now):null;
                 if(task!=null&&(profile.isEmpty()||trustUntil>task.expires()))return "INVALID";
-                if(!groups.isEmpty()&&(groups.split(",",-1).length>10||Arrays.stream(groups.split(",",-1)).anyMatch(token->!LuckPermsRoles.validToken(token))))return "INVALID";
+                if(!groups.isEmpty()&&(groups.split(",",-1).length>10||Arrays.stream(groups.split(",",-1)).anyMatch(token->!token.matches("[a-z0-9_-]{1,40}|![a-z0-9_-]{1,40}:[a-f0-9]{64}"))))return "INVALID";
                 if(!profile.isEmpty()&&!profile.matches("[a-z0-9_-]{1,40}"))return "INVALID";
                 result=state.lease(player,session,identity,fields[4],Long.parseLong(fields[5]),Long.parseLong(fields[6]),now,lease);
                 if(result.equals("APPLIED")){

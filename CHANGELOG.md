@@ -4,6 +4,7 @@
 
 - Add locally approved, exact-permission privileged groups with graph fingerprints in signed leases. Ordinary grants remain restricted; no wildcard, OP or permission administration grants.
 - Expose validated applied player texture IDs through authenticated verification snapshots, using saved skin telemetry as a fallback.
+- Return bounded direct memberships alongside primary groups in authenticated offline rank queries.
 - Subscribe to LuckPerms user recalculation and group node changes, coalesce on the main thread, and keep polling as a fallback. Revalidate owned grants when group permissions change.
 
 

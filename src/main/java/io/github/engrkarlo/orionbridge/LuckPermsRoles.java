@@ -117,7 +117,9 @@ final class LuckPermsRoles implements AutoCloseable {
     /** Observe only persistent, positive, non-expired global direct memberships.
      * Bridge-owned transient grants cannot feed back into Discord output roles. */
     String directGroups(UUID uuid){
-        User user=api.getUserManager().getUser(uuid);if(user==null)return null;
+        User user=api.getUserManager().getUser(uuid);return user==null?null:directGroups(user);
+    }
+    private String directGroups(User user){
         var nodes=user.data().toCollection();
         Set<String> denied=new HashSet<>();
         for(var n:nodes)if(n instanceof InheritanceNode i&&!n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty())denied.add(i.getGroupName());
@@ -146,15 +148,16 @@ final class LuckPermsRoles implements AutoCloseable {
             else uuid=null;
             if(uuid!=null&&observedSessionMatches(id,uuid))ids.put(id,uuid);
         }
-        Map<String,java.util.concurrent.CompletableFuture<String>> queries=new LinkedHashMap<>();
+        record RankView(String primary,String direct){}
+        Map<String,java.util.concurrent.CompletableFuture<RankView>> queries=new LinkedHashMap<>();
         for(var entry:ids.entrySet()){
             String id=entry.getKey();UUID uuid=entry.getValue();
             User cached=api.getUserManager().getUser(uuid);
-            if(cached!=null){queries.put(id,java.util.concurrent.CompletableFuture.completedFuture(cached.getPrimaryGroup()));continue;}
+            if(cached!=null){queries.put(id,java.util.concurrent.CompletableFuture.completedFuture(new RankView(cached.getPrimaryGroup(),directGroups(cached))));continue;}
             if(!rankSlots.tryAcquire())continue;
             try{
                 queries.put(id,api.getUserManager().loadUser(uuid).handle((user,error)->{
-                    try{return error==null&&user!=null?user.getPrimaryGroup():null;}
+                    try{return error==null&&user!=null?new RankView(user.getPrimaryGroup(),directGroups(user)):null;}
                     finally{
                         try{if(user!=null)api.getUserManager().cleanupUser(user);}finally{rankSlots.release();}
                     }
@@ -164,12 +167,12 @@ final class LuckPermsRoles implements AutoCloseable {
         try{java.util.concurrent.CompletableFuture.allOf(queries.values().toArray(java.util.concurrent.CompletableFuture[]::new)).get(2,java.util.concurrent.TimeUnit.SECONDS);}
         catch(InterruptedException e){Thread.currentThread().interrupt();}
         catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException ignored){}
-        List<String> rows=new ArrayList<>();
+        List<String> rows=new ArrayList<>(),directRows=new ArrayList<>();
         for(var e:queries.entrySet())if(e.getValue().isDone()&&!e.getValue().isCompletedExceptionally()){
-            String group=e.getValue().getNow(null);
-            if(group!=null&&group.matches("[a-z0-9_-]{1,40}")&&observedSessionMatches(e.getKey(),ids.get(e.getKey())))rows.add(OrionBridge.quote(e.getKey())+":"+OrionBridge.quote(group));
+            RankView view=e.getValue().getNow(null);
+            if(view!=null&&view.primary()!=null&&view.primary().matches("[a-z0-9_-]{1,40}")&&observedSessionMatches(e.getKey(),ids.get(e.getKey()))){rows.add(OrionBridge.quote(e.getKey())+":"+OrionBridge.quote(view.primary()));if(view.direct()!=null)directRows.add(OrionBridge.quote(e.getKey())+":"+view.direct());}
         }
-        return "{\"result\":\"OK\",\"groups\":{"+String.join(",",rows)+"}}";
+        return "{\"result\":\"OK\",\"groups\":{"+String.join(",",rows)+"},\"directGroups\":{"+String.join(",",directRows)+"}}";
     }
     private boolean observedSessionMatches(String identity,UUID uuid){
         var gate=plugin.verification();
