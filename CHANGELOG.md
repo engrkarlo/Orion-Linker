@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.13 — verification delivery hotfix
+
+- Decode bounded base64url-framed signed verification batches without confusing empty profile/group fields with record separators. Preserve legacy format support.
+- Reopen identity confirmation on a valid claim in both linking modes, even if the prior UI was closed. Shorten initial forced dialog delay while preserving fresh authentication checks.
+
+
 ## 2.0.0-alpha.12 — interactive linking and rank observations
 
 - Automatically request forced-mode codes only after authenticated identity is available; rate-limit refresh hints and wake the bot on identity changes.

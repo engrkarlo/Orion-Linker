@@ -184,7 +184,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             String direct=directGroups.get(s.player());
             rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
         }
-        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
+        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"framedVerification\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
     }
     private static String q(String v){return OrionBridge.quote(v);}
@@ -200,8 +200,8 @@ final class VerificationGate implements Listener,AutoCloseable {
     }
     String batch(String body){
         if(!active)return "{\"results\":[]}";
-        String[] rows=body.split("\\n\\n",-1);
-        if(rows.length>64||rows.length==0)return "{\"results\":[]}";
+        String[] rows;
+        try{rows=VerificationBatch.decode(body);}catch(IllegalArgumentException e){return "{\"results\":[]}";}
         // Bounded signed batch for lease/restriction or interactive challenge updates.
         // Every row still validates the current authenticated identity and session.
         CompletableFuture<String> result=new CompletableFuture<>();
@@ -268,7 +268,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             else if(("OFFER".equals(fields[0])||"RESUME".equals(fields[0]))&&(prior==null||!prior.hasCode(now)))feedback="verification.feedback-code";
             else if("CLAIM".equals(fields[0])&&(prior==null||prior.claimant()==null))feedback="verification.feedback-claimed";
             boolean interactive=lastShown.containsKey(player);
-            if(interactive&&(feedback!=null||firstLease||"RESTRICT".equals(fields[0]))||force&&!verified&&"RESTRICT".equals(fields[0]))show(p,feedback);
+            if(("CLAIM".equals(fields[0])&&current.claimant()!=null&&!current.confirmed())||interactive&&(feedback!=null||firstLease||"RESTRICT".equals(fields[0]))||force&&!verified&&"RESTRICT".equals(fields[0]))show(p,feedback);
             else if(linking)plugin.messages().send(p,"verification.feedback-success");
             if(firstLease&&!interactive&&!lobby.restore(p,current.identity()))plugin.messages().send(p,"verification.return-unavailable");
             wasVerified.put(player,verified);
@@ -309,7 +309,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         AuthCommands.warnIfUnresolved(plugin,cmd);
         return false;
     }
-    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
+    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},10L);}}
     @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);directGroups.remove(id);lastRefreshHint.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}
     @EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(restricted(e.getPlayer()))plugin.getServer().getScheduler().runTask(plugin,()->show(e.getPlayer()));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void move(PlayerMoveEvent e){
