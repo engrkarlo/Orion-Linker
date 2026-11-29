@@ -8,7 +8,8 @@ public final class RenderAssetsSmoke {
   if(RenderAssets.asset("assets/minecraft/textures/../../bad.png"))throw new AssertionError("unsafe path");
   var image=new BufferedImage(8,8,BufferedImage.TYPE_INT_ARGB);image.setRGB(0,0,0xffffffff);var out=new ByteArrayOutputStream();ImageIO.write(image,"PNG",out);
   var bytes=new RenderAssets.Bytes();bytes.put("assets/minecraft/textures/font/rank.png",out.toByteArray());bytes.put("assets/minecraft/font/default.json","{\"providers\":[{\"type\":\"bitmap\",\"file\":\"minecraft:font/rank.png\",\"height\":8,\"ascent\":7,\"chars\":[\"\\ue001\"]}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-  var a=RenderAssets.build(bytes.data);if(a.glyph("minecraft:default",0xe001)==null)throw new AssertionError("glyph missing");
+  bytes.put("assets/test/font/ranks.json","{\"providers\":[{\"type\":\"reference\",\"id\":\"minecraft:default\"},{\"type\":\"space\",\"advances\":{\" \":4}}]}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  var a=RenderAssets.build(bytes.data);if(a.glyph("test:ranks",0xe001)==null||a.glyph("test:ranks",32).advance()!=4)throw new AssertionError("reference or space missing");if(a.glyph("minecraft:default",0xe001)==null)throw new AssertionError("glyph missing");
   if(RenderAssets.png(new byte[8],1024)!=null)throw new AssertionError("invalid png");
  }
 }

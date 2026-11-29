@@ -92,14 +92,14 @@ final class RenderAssets {
                             for(var e:p.getAsJsonObject("advances").entrySet()){if(result.size()>=8192)break;int[] c=e.getKey().codePoints().toArray();if(c.length==1)result.putIfAbsent(new GlyphKey(key,c[0]),new Glyph(null,0,0,0,Math.max(-64,Math.min(64,e.getValue().getAsInt()))));}
                             continue;
                         }
-                        if(type.equals("reference")){String ref=p.get("id").getAsString();references.computeIfAbsent(key,k->new ArrayList<>()).add(ref.contains(":")?ref:"minecraft:"+ref);continue;}
+                        if(type.equals("reference")){String ref=p.get("id").getAsString();var refs=references.computeIfAbsent(key,k->new ArrayList<>());if(refs.size()<16)refs.add(ref.contains(":")?ref:"minecraft:"+ref);continue;}
                         if(!type.equals("bitmap")){skipped++;continue;}
                         String file=texture(p.get("file").getAsString());BufferedImage image=images.get(file);
                         if(image==null){image=png(bytes.get(file),1024);if(image==null||pixels+(long)image.getWidth()*image.getHeight()>4_194_304){skipped++;continue;}pixels+=image.getWidth()*image.getHeight();images.put(file,image);}
                         int h=p.has("height")?p.get("height").getAsInt():8,ascent=p.has("ascent")?p.get("ascent").getAsInt():7;
                         JsonArray rows=p.getAsJsonArray("chars");if(rows==null||rows.isEmpty()||h<1||h>32||ascent<-32||ascent>32)continue;
                         int cols=rows.get(0).getAsString().codePointCount(0,rows.get(0).getAsString().length());
-                        if(cols<1||image.getWidth()%cols!=0||image.getHeight()%rows.size()!=0)continue;
+                        if(cols<1||rows.size()>128||(long)cols*rows.size()>8192||image.getWidth()%cols!=0||image.getHeight()%rows.size()!=0)continue;
                         int w=image.getWidth()/cols,ch=image.getHeight()/rows.size();
                         for(int y=0;y<rows.size();y++){int[] cps=rows.get(y).getAsString().codePoints().toArray();if(cps.length!=cols)continue;
                             for(int x=0;x<cols&&result.size()<8192;x++){if(cps[x]==0)continue;GlyphKey gk=new GlyphKey(key,cps[x]);if(result.containsKey(gk))continue;
@@ -112,7 +112,14 @@ final class RenderAssets {
                 }
             }catch(RuntimeException ignored){skipped++;}
         }
-        for(int round=0;round<8&&result.size()<8192;round++){int before=result.size();var snapshot=new ArrayList<>(result.entrySet());for(var entry:references.entrySet())for(String ref:entry.getValue())for(var g:snapshot){if(result.size()>=8192)break;if(g.getKey().font().equals(ref))result.putIfAbsent(new GlyphKey(entry.getKey(),g.getKey().cp()),g.getValue());}if(result.size()==before)break;}
+        for(int round=0;round<8&&result.size()<8192;round++){
+            int before=result.size(),budget=65536;Map<String,List<Map.Entry<GlyphKey,Glyph>>> byFont=new HashMap<>();
+            for(var g:new ArrayList<>(result.entrySet()))byFont.computeIfAbsent(g.getKey().font(),k->new ArrayList<>()).add(g);
+            outer:for(var entry:references.entrySet())for(String ref:entry.getValue())for(var g:byFont.getOrDefault(ref,List.of())){
+                if(result.size()>=8192||--budget<=0)break outer;result.putIfAbsent(new GlyphKey(entry.getKey(),g.getKey().cp()),g.getValue());
+            }
+            if(result.size()==before)break;
+        }
         return new RenderAssets(result,fonts,skipped);
     }
     Glyph glyph(String font,int cp){return glyphs.get(new GlyphKey(font,cp));}

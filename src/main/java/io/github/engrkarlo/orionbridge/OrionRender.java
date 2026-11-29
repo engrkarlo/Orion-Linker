@@ -70,8 +70,13 @@ final class OrionRender implements AutoCloseable,Listener {
         }catch(ReflectiveOperationException|IOException|RuntimeException ignored){}
     }
     private void copyVirtual(RenderAssets.Bytes files,String name,Object entry)throws ReflectiveOperationException,IOException{
-        Object stream=call(entry,"getInputStream");if(!(stream instanceof ByteArrayInputStream in))return;
-        synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}
+        Object stream=call(entry,"getInputStream");if(!(stream instanceof InputStream in))return;
+        if(in instanceof ByteArrayInputStream){synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}return;}
+        // VirtualFile also supports a fresh stream supplier. Only consume a stream
+        // when the public API confirms independent instances; never consume a shared file stream.
+        Object next=call(entry,"getInputStream");
+        if(next instanceof InputStream second&&second!=in){try(in;second){files.read(name,in);}return;}
+        if(in.markSupported()){synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}}
     }
     /** Nexo exposes Creative's public resource pack object before obfuscation. Only referenced bitmap textures are copied. */
     private void nexo(Event event){
