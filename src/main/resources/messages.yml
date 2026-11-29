@@ -36,6 +36,7 @@ services:
 verification:
   checking: '<gray>Checking Discord Account Link…</gray>'
   check-authorized: '<green>✓ Authorization Confirmed.</green>'
+  check-denied: '<red>✗ Authorization could not be confirmed. Check your Discord membership or contact staff.</red>'
   check-unlinked: '<red>✗ You are not yet linked.</red>'
   check-delayed-required: '<yellow>Authorization check is taking longer than expected. Gameplay remains restricted.</yellow>'
   check-delayed-optional: '<yellow>Authorization check is taking longer than expected. You may play while we retry.</yellow>'
