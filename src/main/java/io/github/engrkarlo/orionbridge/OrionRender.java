@@ -3,8 +3,10 @@ package io.github.engrkarlo.orionbridge;
 import com.google.gson.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
-import org.bukkit.entity.Player;
-import org.bukkit.event.*;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -34,7 +36,7 @@ final class OrionRender implements AutoCloseable,Listener {
     private RenderAssets assets=RenderAssets.empty();
     private final Map<String,BufferedImage> heads=new LinkedHashMap<>(128,.75f,true);
     private final Map<String,Long> skinFailures=new LinkedHashMap<>();
-    private final Map<String,Long> scanStamps=new HashMap<>();
+    private Map<String,Long> scanStamps=Map.of();
     private volatile String status="{\"state\":\"WAITING\",\"glyphs\":0}";
     OrionRender(OrionBridge plugin){
         this.plugin=plugin;
@@ -58,7 +60,7 @@ final class OrionRender implements AutoCloseable,Listener {
     private void oraxen(Event event){
         try{
             RenderAssets.Bytes files=new RenderAssets.Bytes();Object output=call(event,"getOutput");
-            if(output instanceof Iterable<?> it){int seen=0;for(Object entry:it){if(++seen>RenderAssets.ENTRY_MAX||files.size>=RenderAssets.TOTAL_MAX)break;String name=String.valueOf(call(entry,"getPath"));if(!RenderAssets.asset(name))continue;
+            if(output instanceof Iterable<?> it){int seen=0;for(Object entry:it){if(++seen>RenderAssets.ENTRY_MAX||files.size>=8*1024*1024)break;String name=String.valueOf(call(entry,"getPath"));if(!RenderAssets.asset(name))continue;
                 Object stream=call(entry,"getInputStream");if(!(stream instanceof ByteArrayInputStream in))continue;
                 synchronized(in){in.mark(RenderAssets.FILE_MAX+1);try{files.read(name,in);}finally{in.reset();}}
             }}
@@ -79,7 +81,7 @@ final class OrionRender implements AutoCloseable,Listener {
                 }catch(ReflectiveOperationException|RuntimeException ignored){}}}
                 JsonObject fontJson=new JsonObject();fontJson.add("providers",providers);files.put("assets/"+parts[0]+"/font/"+parts[1]+".json",fontJson.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
-            count=0;for(Object t:ts){if(++count>24000||files.size>=RenderAssets.TOTAL_MAX)break;String name=RenderAssets.texture(String.valueOf(call(t,"key")));if(!needed.contains(name))continue;
+            count=0;for(Object t:ts){if(++count>24000||files.size>=8*1024*1024)break;String name=RenderAssets.texture(String.valueOf(call(t,"key")));if(!needed.contains(name))continue;
                 Object data=call(t,"data");var out=new ByteArrayOutputStream();OutputStream bounded=new OutputStream(){public void write(int v)throws IOException{if(out.size()>=RenderAssets.FILE_MAX)throw new IOException("asset limit");out.write(v);}public void write(byte[] b,int o,int n)throws IOException{if(n>RenderAssets.FILE_MAX-out.size())throw new IOException("asset limit");out.write(b,o,n);}};
                 try{var method=data.getClass().getMethod("write",OutputStream.class);if(!method.canAccess(data)&&!method.trySetAccessible())continue;method.invoke(data,bounded);files.put(name,out.toByteArray());}catch(ReflectiveOperationException ignored){}
             }
@@ -87,7 +89,10 @@ final class OrionRender implements AutoCloseable,Listener {
         }catch(ReflectiveOperationException|RuntimeException ignored){}
     }
     private void refreshAssets(){
-        long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;dirty=false;lastScan=now;
+        long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;
+        boolean invalidated=dirty;dirty=false;lastScan=now;
+        Map<String,Long> stamps=new HashMap<>();for(Path root:roots)try{if(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)){try(var paths=Files.walk(root,12)){var it=paths.iterator();int scanned=0;while(it.hasNext()&&scanned++<24000){Path p=it.next();if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){String name=p.getFileName().toString();if(name.endsWith(".json")||name.endsWith(".png")||name.endsWith(".zip"))stamps.put(p.toString(),Files.getLastModifiedTime(p,LinkOption.NOFOLLOW_LINKS).toMillis()^Files.size(p));}}}}}catch(IOException|RuntimeException ignored){}
+        if(!invalidated&&stamps.equals(scanStamps))return;scanStamps=Map.copyOf(stamps);
         RenderAssets.Bytes bytes=new RenderAssets.Bytes();int sources=0,errors=0;
         for(Path root:roots){
             try{if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))continue;
@@ -111,7 +116,7 @@ final class OrionRender implements AutoCloseable,Listener {
         if(busy.compareAndSet(false,true)){
             try{plugin.main(()->{if(closed){busy.set(false);return;}try{
                 Roster roster=plugin.renderRoster(title);
-                worker.execute(()->{try{refreshAssets();String json=render(roster);if(!closed)result=new Result(System.currentTimeMillis(),json);}catch(Exception|LinkageError e){result=new Result(System.currentTimeMillis(),"{\"state\":\"ERROR\"}");}finally{busy.set(false);}});
+                worker.execute(()->{try{refreshAssets();String json=render(roster);if(!closed&&!dirty)result=new Result(System.currentTimeMillis(),json);}catch(Exception|LinkageError e){result=new Result(System.currentTimeMillis(),"{\"state\":\"ERROR\"}");}finally{busy.set(false);}});
             }catch(RuntimeException e){busy.set(false);}});}catch(RuntimeException e){busy.set(false);}
         }
         return "{\"state\":\"PENDING\"}";
