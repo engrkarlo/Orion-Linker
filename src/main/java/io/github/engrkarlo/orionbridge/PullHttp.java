@@ -87,7 +87,7 @@ final class PullHttp implements AutoCloseable {
             if(!ex.getRequestURI().getRawPath().equals(bootstrap?"/v3/pair":"/v3/setup")||ex.getRequestURI().getRawQuery()!=null){ex.sendResponseHeaders(404,-1);return;}
             if(!ex.getRequestMethod().equals("POST")){ex.sendResponseHeaders(405,-1);return;}
             String supplied=ex.getRequestHeaders().getFirst("Authorization");
-            if(bootstrap?(supplied==null||!supplied.matches("Bearer [a-f0-9]{32}")):!authorized(ex)){ex.sendResponseHeaders(401,-1);return;}
+            if(bootstrap?(supplied==null||!supplied.startsWith("Bearer ")||!LinkCode.valid(supplied.substring(7))):!authorized(ex)){ex.sendResponseHeaders(401,-1);return;}
             if(!admission.enter()){ex.sendResponseHeaders(503,-1);return;}
             try{
                 String length=ex.getRequestHeaders().getFirst("Content-Length");

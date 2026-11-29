@@ -16,7 +16,7 @@ import java.util.function.*;
 
 final class JavaDialogs {
     record Button(Component name,Component tooltip){}
-    private static ClickCallback.Options options(){return ClickCallback.Options.builder().uses(1).lifetime(Duration.ofSeconds(60)).build();}
+    private static ClickCallback.Options options(){return ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(5)).build();}
     static boolean show(Player p,OrionBridge plugin,Component title,Component body,ItemStack preview,List<Button> entries,int columns,int width,int footer,Consumer<Integer> callback){
         try{
             List<ActionButton> actions=new ArrayList<>();InteractionGate gate=new InteractionGate();

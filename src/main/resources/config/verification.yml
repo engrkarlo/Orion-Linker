@@ -18,7 +18,8 @@ verification:
   # DIALOG = native Java dialog; INVENTORY = chest-style Java menu.
   # Bedrock uses its own forms automatically. See menus/ for appearance.
   java-interface: DIALOG
-  # Invite shown to players on verification screens. Use your own Discord link.
+  # Optional: paste https://discord.gg/YOURCODE or https://discord.com/invite/YOURCODE.
+  # Shown on every unlinked Java/Bedrock screen; Java chat also opens the URL.
   discord-invite: ''
   # How long a signed authorization is valid (15–60 seconds).
   # A shorter lease revokes access sooner during outages but increases renewals.

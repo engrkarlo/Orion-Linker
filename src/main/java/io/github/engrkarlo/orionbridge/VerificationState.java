@@ -53,7 +53,7 @@ final class VerificationState {
     boolean restricted(UUID player,long now){Session s=get(player);return s==null||!s.verified(now);}
     Session request(UUID player,long now){
         Session s=get(player);
-        if(s==null||s.identity()==null||s.verified(now)||s.requestedAt()!=0&&now-s.requestedAt()<10000)return s;
+        if(s==null||s.identity()==null||s.verified(now)||s.linked()!=null||s.requestedAt()!=0&&now-s.requestedAt()<10000)return s;
         var next=new Session(player,s.session(),s.identity(),UUID.randomUUID(),null,0,null,null,false,null,0,s.leaseIssued(),now,s.request()!=null);
         sessions.put(player,next);return next;
     }
@@ -68,14 +68,14 @@ final class VerificationState {
     }
     String offer(UUID player,UUID session,String identity,UUID request,String code,long until,long now){
         Session s=match(player,session,identity);
-        if(s==null||!Objects.equals(s.request(),request)||s.verified(now)||!code.matches("[a-f0-9]{32}")||until<=now||until>now+300000)return "STALE";
+        if(s==null||!Objects.equals(s.request(),request)||s.verified(now)||!LinkCode.valid(code)||until<=now||until>now+300000)return "STALE";
         if(s.code()!=null)return s.code().equals(code)&&s.codeUntil()==until?"APPLIED":"CONFLICT";
         sessions.put(player,new Session(player,session,identity,request,code,until,null,null,false,null,0,s.leaseIssued(),s.requestedAt(),s.regenerate()));
         return "APPLIED";
     }
     String resume(UUID player,UUID session,String identity,UUID expected,UUID request,String code,long until,long now){
         Session s=match(player,session,identity);
-        if(s==null||!Objects.equals(s.request(),expected)||s.regenerate()||s.hasCode(now)||s.verified(now)||s.linked()!=null||!code.matches("[a-f0-9]{32}")||until<=now||until>now+300000)return "STALE";
+        if(s==null||!Objects.equals(s.request(),expected)||s.regenerate()||s.hasCode(now)||s.verified(now)||s.linked()!=null||!LinkCode.valid(code)||until<=now||until>now+300000)return "STALE";
         sessions.put(player,new Session(player,session,identity,request,code,until,null,null,false,null,0,s.leaseIssued(),now,false));
         return "APPLIED";
     }

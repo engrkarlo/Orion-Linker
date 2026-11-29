@@ -66,7 +66,7 @@ final class VerificationGate implements Listener,AutoCloseable {
     VerificationGate(OrionBridge plugin,YamlConfiguration cfg,VerificationState previous)throws Exception{
         this.state=previous==null?new VerificationState():previous.forReload(System.currentTimeMillis());
         this.plugin=plugin;identities=plugin.identities();
-        invite=cfg.getString("verification.discord-invite","");lease=Math.max(15,Math.min(60,cfg.getInt("verification.lease-seconds",60)))*1000L;
+        invite=VerificationMenus.validInvite(cfg.getString("verification.discord-invite",""));lease=Math.max(15,Math.min(60,cfg.getInt("verification.lease-seconds",60)))*1000L;
         reopenSeconds=Math.max(0,Math.min(300,cfg.getInt("verification.reopen-seconds",15)));
         force=cfg.getBoolean("verification.force",true);
         lobby=new VerificationLobby(plugin,cfg);
@@ -82,12 +82,41 @@ final class VerificationGate implements Listener,AutoCloseable {
         // AuthMe logout/re-authentication cannot use the previous lease between samples.
         return org.bukkit.Bukkit.isPrimaryThread()&&!Objects.equals(s.identity(),identities.resolve(p));
     }
+    private boolean sameSession(Player p,VerificationState.Session old){
+        var current=state.get(p.getUniqueId());
+        return active&&p.isOnline()&&current!=null&&current.identity()!=null&&Objects.equals(current.identity(),identities.fresh(p))&&current.session().equals(old.session());
+    }
     private boolean same(Player p,VerificationState.Session old){
         var current=state.get(p.getUniqueId());
-        return active&&p.isOnline()&&current!=null&&Objects.equals(current.identity(),identities.fresh(p))&&current.session().equals(old.session())&&Objects.equals(current.request(),old.request())&&Objects.equals(current.claimant(),old.claimant());
+        return sameSession(p,old)&&Objects.equals(current.request(),old.request())&&Objects.equals(current.claimant(),old.claimant());
+    }
+    private void menuAction(Player p,VerificationState.Session old,String action){
+        if(!sameSession(p,old)){plugin.messages().send(p,"verification.feedback-stale");return;}
+        String feedback;
+        var current=state.get(p.getUniqueId());long now=System.currentTimeMillis();
+        switch(action){
+            case "refresh"->feedback="verification.feedback-refresh";
+            case "request"->{
+                if(current.verified(now)||current.linked()!=null)feedback="verification.feedback-linked";
+                else if(!same(p,old))feedback="verification.feedback-updated";
+                else{
+                    var next=state.request(p.getUniqueId(),now);
+                    if(next==current)feedback="verification.feedback-cooldown";
+                    else{cachedSnapshot=null;plugin.signal("verification");feedback="verification.feedback-request";}
+                }
+            }
+            case "confirm"->{
+                if(!same(p,old)||!state.confirm(p.getUniqueId(),old.request(),old.claimant(),now))feedback="verification.feedback-confirm-error";
+                else{cachedSnapshot=null;plugin.signal("verification");feedback="verification.feedback-confirm";}
+            }
+            case "close"->{lastShown.remove(p.getUniqueId());p.closeInventory();plugin.messages().send(p,"verification.feedback-close");return;}
+            default->{return;}
+        }
+        show(p,feedback);
     }
     void refreshAfterReload(){for(Player p:plugin.getServer().getOnlinePlayers())if(p.isOnline()&&restricted(p))try{show(p);}catch(RuntimeException|LinkageError e){plugin.getLogger().warning("Verification menu could not reopen; /ob link remains available.");}}
-    private void show(Player p){
+    private void show(Player p){show(p,null);}
+    private void show(Player p,String feedback){
         if(!active||!p.isOnline())return;
         var s=state.expireChallenge(p.getUniqueId(),System.currentTimeMillis());if(s==null)return;
         long now=System.currentTimeMillis();
@@ -100,7 +129,10 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(!lobby.restore(p,s.identity()))plugin.messages().send(p,"verification.return-unavailable");
         }else if(force)lobby.enter(p,s.identity());
         lastShown.put(p.getUniqueId(),now);
-        menus.show(p,s,invite,()->{if(same(p,s)){state.request(p.getUniqueId(),System.currentTimeMillis());cachedSnapshot=null;plugin.signal("verification");show(p);}},()->{if(same(p,s))show(p);},()->{if(same(p,s)&&state.confirm(p.getUniqueId(),s.request(),s.claimant(),System.currentTimeMillis())){cachedSnapshot=null;plugin.signal("verification");show(p);}},()->{if(same(p,s))p.closeInventory();});
+        Component notice=feedback==null?Component.empty():plugin.messages().render(feedback);
+        if(feedback!=null)p.sendMessage(notice);
+        menus.show(p,s,invite,notice,()->menuAction(p,s,"request"),()->menuAction(p,s,"refresh"),()->menuAction(p,s,"confirm"),()->menuAction(p,s,"close"));
+
     }
     boolean playerCommand(Player p,String[] args){
         if(!active)return false;
@@ -119,12 +151,13 @@ final class VerificationGate implements Listener,AutoCloseable {
         }
         if(args.length==0||args.length==1&&Set.of("account","help").contains(args[0].toLowerCase(Locale.ROOT))){show(p);return true;}
         if(args.length==1&&args[0].equalsIgnoreCase("link")){
-            long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&s.request()==null){state.request(p.getUniqueId(),now);cachedSnapshot=null;plugin.signal("verification");}
+            long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&s.verified(now)){show(p,"verification.feedback-linked");return true;}
+            if(s!=null&&s.request()==null){var next=state.request(p.getUniqueId(),now);if(next!=s){cachedSnapshot=null;plugin.signal("verification");show(p,"verification.feedback-request");return true;}}
             show(p);return true;
         }
         if(args.length==2&&args[0].equalsIgnoreCase("confirm")){
             var s=state.get(p.getUniqueId());
-            try{if(s!=null&&state.confirm(p.getUniqueId(),UUID.fromString(args[1]),s.claimant(),System.currentTimeMillis()))show(p);}catch(IllegalArgumentException ignored){}
+            try{if(s!=null&&state.confirm(p.getUniqueId(),UUID.fromString(args[1]),s.claimant(),System.currentTimeMillis())){cachedSnapshot=null;plugin.signal("verification");show(p,"verification.feedback-confirm");}else show(p,"verification.feedback-confirm-error");}catch(IllegalArgumentException ignored){show(p,"verification.feedback-confirm-error");}
             return true;
         }
         return false;
@@ -137,7 +170,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(s.identity()==null||rows.size()>=2000)continue;
             rows.add("{\"player\":"+q(s.player().toString())+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+"}");
         }
-        String json="{\"protocol\":2,\"batchVerification\":true,\"resumeChallenges\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
+        String json="{\"protocol\":2,\"batchVerification\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
     }
     private static String q(String v){return OrionBridge.quote(v);}
@@ -211,8 +244,19 @@ final class VerificationGate implements Listener,AutoCloseable {
         }
         if(result.equals("APPLIED")){
             cachedSnapshot=null;
-            boolean verified=state.get(player).verified(now);
-            if(force&&(!verified||!Boolean.TRUE.equals(wasVerified.get(player)))||!force&&prior!=null&&prior.request()!=null&&lastShown.containsKey(player))show(p);
+            var current=state.get(player);boolean verified=current.verified(now);
+            boolean linking=prior!=null&&prior.confirmed()&&verified;
+            boolean firstLease=verified&&(prior==null||!prior.verified(now));
+            if(linking){plugin.activity("linked","player",p.getName());}
+            else if(firstLease){plugin.activity("authorized","player",p.getName());}
+            String feedback=null;
+            if(linking)feedback="verification.feedback-success";
+            else if(("OFFER".equals(fields[0])||"RESUME".equals(fields[0]))&&(prior==null||!prior.hasCode(now)))feedback="verification.feedback-code";
+            else if("CLAIM".equals(fields[0])&&(prior==null||prior.claimant()==null))feedback="verification.feedback-claimed";
+            boolean interactive=lastShown.containsKey(player);
+            if(interactive&&(feedback!=null||firstLease||"RESTRICT".equals(fields[0]))||force&&!verified&&"RESTRICT".equals(fields[0]))show(p,feedback);
+            else if(linking)plugin.messages().send(p,"verification.feedback-success");
+            if(firstLease&&!interactive&&!lobby.restore(p,current.identity()))plugin.messages().send(p,"verification.return-unavailable");
             wasVerified.put(player,verified);
         }
         return result;
@@ -227,7 +271,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(s==null||!Objects.equals(s.identity(),identity)){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);s=state.join(id,identity,now);lastShown.remove(id);if(force)show(p);}
             s=state.expireChallenge(id,now);
             boolean verified=s.verified(now),before=Boolean.TRUE.equals(wasVerified.put(id,verified));
-            if(force&&!verified&&(before||reopenSeconds>0&&now-lastShown.getOrDefault(id,0L)>=reopenSeconds*1000L))show(p);
+            if(force&&!verified&&(before||reopenSeconds>0&&now-lastShown.getOrDefault(id,now)>=reopenSeconds*1000L))show(p);
         }
     }
     private boolean allowedCommand(Player p,String message){
@@ -240,7 +284,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         var s=state.get(p.getUniqueId());
         return resolved!=null&&resolved.getPlugin().getName().equalsIgnoreCase("AuthMe")&&Set.of("login","register").contains(resolved.getName().toLowerCase(Locale.ROOT));
     }
-    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force)plugin.getServer().getScheduler().runTask(plugin,()->show(p));}
+    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
     @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}
     @EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(restricted(e.getPlayer()))plugin.getServer().getScheduler().runTask(plugin,()->show(e.getPlayer()));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void move(PlayerMoveEvent e){

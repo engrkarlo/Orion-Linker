@@ -78,7 +78,7 @@ final class SetupRequest {
     }
     private String secret(int bytes){byte[] value=new byte[bytes];random.nextBytes(value);return HexFormat.of().formatHex(value);}
     synchronized String open(long now){return open(now,null);}
-    synchronized String open(long now,String token){String code=secret(16);codeHash=hash(code);tokenHash=token==null?null:hash(token);expires=now+TTL;attempts=0;pending=null;receipt=null;persist();return code;}
+    synchronized String open(long now,String token){String code=LinkCode.generate(random);codeHash=hash(code);tokenHash=token==null?null:hash(token);expires=now+TTL;attempts=0;pending=null;receipt=null;persist();return code;}
     private void clearPending(){codeHash=null;tokenHash=null;expires=0;pending=null;}
     synchronized void cancelPending(){clearPending();persist();}
     synchronized void cancel(){clearPending();receipt=null;persist();}
@@ -87,9 +87,12 @@ final class SetupRequest {
     synchronized Pending stage(String raw,String token,long now,boolean bootstrap){
         if(codeHash==null||now>=expires||raw.length()>512||tokenHash!=null&&!tokenHash.equals(hash(token)))return null;
         if(pending!=null&&!bootstrap)return null;
-        if(!bootstrap&&++attempts>8){cancelPending();return null;}
+        // The short bootstrap code is guessable: bound attempts across ALL callers.
+        // Exact retries of an already staged request still require its secret claim.
+        if(pending==null&&++attempts>8){cancelPending();return null;}
+        if(pending==null)persist();
         String[] parts=raw.split("\\n",-1);
-        if((bootstrap?parts.length!=9:parts.length!=7&&parts.length!=8)||parts[0].length()!=32||!MessageDigest.isEqual(codeHash.getBytes(StandardCharsets.US_ASCII),hash(parts[0]).getBytes(StandardCharsets.US_ASCII)))return null;
+        if((bootstrap?parts.length!=9:parts.length!=7&&parts.length!=8)||!LinkCode.valid(parts[0])||!MessageDigest.isEqual(codeHash.getBytes(StandardCharsets.US_ASCII),hash(parts[0]).getBytes(StandardCharsets.US_ASCII)))return null;
         Credentials creds;
         try{creds=new Credentials(parts[1],parts[2],parts[3],parts[4],parts[5],parts[6],parts.length>=8?parts[7]:"CREDENTIALS");}catch(IllegalArgumentException e){return null;}
         if(!creds.distinct(token)||bootstrap&&(!creds.feature().equals("CREDENTIALS")||!parts[8].matches("[a-f0-9]{64}")||parts[8].equals(token)||!creds.distinct(parts[8])))return null;

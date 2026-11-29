@@ -3,11 +3,14 @@
 # Used for DIALOG mode and text fallback. Only button names and dialog sizing are used; material/image are retained for compatibility.
 # Use MiniMessage colors. Keep <code>, <discord>, <discord_id> and <invite> placeholders where needed.
 # Never expose the private code in public chat. Use /ob reload to apply changes.
-theme-version: 3
+theme-version: 4
 title: '<light_purple>OrionBridge</light_purple> | <white>Account verification</white>'
+
+# The invite is shown on every unlinked screen when configured in verification.yml.
+invite-line: '<gray>Join our Discord: <invite></gray>'
 # Each screen corresponds to a different step of the verification process.
 screens:
-  welcome: '<white>Welcome! Link your Discord account before playing.</white><newline><gray>Join our Discord: <invite></gray>'
+  welcome: '<white>Link your Discord account once.</white>'
   authenticate: '<white>Authenticate your Minecraft account first.</white><newline><gray>Then refresh to start verification.</gray>'
   waiting: '<white>Requesting your private verification code…</white><newline><gray>OrionBot will deliver it shortly.</gray>'
   code: '<white>Enter this private code in the Discord verification panel:</white><newline><light_purple><code></light_purple><newline><gray>Never share it with another player.</gray>'

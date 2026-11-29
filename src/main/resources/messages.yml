@@ -2,7 +2,7 @@
 # Edit these MiniMessage strings to change wording, colors and formatting.
 # Keep dynamic placeholders intact. User-provided values are inserted literally.
 # /ob reload applies changes. The security checks never depend on wording.
-theme-version: 5
+theme-version: 6
 commands:
   unknown: '<red>✗ Unknown OrionBridge command.</red> <gray>Use /ob help.</gray>'
   denied: '<red>✗ You cannot use this command right now.</red> <gray>Check your permissions, verification and enabled features.</gray>'
@@ -34,6 +34,21 @@ services:
   luckperms: LuckPerms audit
   recovery: CoreProtect recovery
 verification:
+  # Feedback appears both in the refreshed interface and private player chat.
+  feedback-refresh: '<green>Refreshed.</green>'
+  feedback-request: '<yellow>Code requested. Waiting for OrionBot.</yellow>'
+  feedback-cooldown: '<yellow>Wait 10 seconds between new codes.</yellow>'
+  feedback-updated: '<yellow>Your request changed. Refreshed the latest screen.</yellow>'
+  feedback-linked: '<green>Your account is already linked. No new code is needed.</green>'
+  feedback-confirm: '<green>Confirmation received. Waiting for authorization.</green>'
+  feedback-confirm-error: '<red>This confirmation expired or changed. Check the latest screen.</red>'
+  feedback-code: '<green>Your verification code is ready.</green>'
+  feedback-claimed: '<green>Discord received your code. Confirm the account shown.</green>'
+  feedback-success: '<green>Successfully linked! You will not need to link again on future joins.</green>'
+  feedback-stale: '<yellow>This session changed. Use /ob link to open your current account screen.</yellow>'
+  feedback-close: '<gray>Account screen closed.</gray>'
+  feedback-error: '<red>Unable to open the account screen. Try /ob link again.</red>'
+  invite: '<light_purple>Join Discord:</light_purple> <white><invite></white>'
   configuration-unavailable: '<red>OrionBridge configuration or verification unavailable. Contact staff.</red>'
   authenticate-first: '<yellow>Authenticate with the server first.</yellow> <gray>Discord verification follows; gameplay remains restricted.</gray>'
   authenticate-link: '<yellow>Authenticate first, then run /ob link.</yellow> <gray>Gameplay remains restricted.</gray>'
@@ -59,6 +74,10 @@ chat:
 
 # Startup console appearance. Values are supplied by actual service state.
 console:
+  activity:
+    linked: '<light_purple>[Account]</light_purple> <green><player> successfully linked their Discord account.</green>'
+    authorized: '<light_purple>[Account]</light_purple> <green><player> authorized.</green>'
+    setup-approved: '<light_purple>[Setup]</light_purple> <green>Approved <feature> for Discord guild <guild>.</green>'
   divider: '<dark_gray>  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</dark_gray>'
   title: '<light_purple><bold>  ✦ O R I O N </bold></light_purple><aqua><bold>B R I D G E</bold></aqua> <gray>v<version></gray>'
   subtitle: '<gray>  Minecraft ↔ Discord • Identity, security & telemetry</gray>'
@@ -113,11 +132,12 @@ console:
 # Console-only setup; the one-time code is private to the server owner.
 setup:
   code: '<light_purple>OrionBridge setup</light_purple> <gray>·</gray> <white><code></white> <gray>(5 minutes). Run /orionbridge setup in Discord. Then run ob setup status.</gray>'
-  pending: '<light_purple>Pending setup</light_purple> <gray>Guild:</gray> <white><guild></white> <gray>Server:</gray> <white><server></white> <gray>Requested by:</gray> <white><actor></white> <gray>Feature:</gray> <white><feature></white> <yellow>Verify these IDs and run ob setup approve <id>.</yellow>'
+  pending: '<light_purple>Pending setup</light_purple> <gray>Guild:</gray> <white><guild></white> <gray>Server:</gray> <white><server></white> <gray>Requested by:</gray> <white><actor></white> <gray>Feature:</gray> <white><feature></white> <yellow>Verify these IDs and run ob setup approve.</yellow>'
   none: '<yellow>No unexpired setup request. Run ob setup again if needed.</yellow>'
   cancelled: '<gray>Setup cancelled.</gray>'
   unavailable: '<red>Start the Pull connection before setup.</red>'
   applied: '<green>Credentials provisioned. Check OrionBot health and choose the features you want.</green>'
   reload-needed: '<yellow>Credentials saved. Run ob reload when the server is idle and check ob status.</yellow>'
   failed: '<red>Setup not completed. Check the console; existing credentials will not be replaced.</red>'
-  usage: '<gray>ob setup [status | approve ID | cancel]</gray>'
+  inspect-first: '<yellow>Run ob setup status and check the requester first.</yellow>'
+  usage: '<gray>ob setup [status | approve | cancel]</gray>'

@@ -378,20 +378,25 @@ public final class OrionBridge extends JavaPlugin {
         if(old!=null)old.close();
     }
 
+    private String inspectedSetup;
+    void activity(String key,String... values){console("activity."+key,values);}
     void setupCommand(org.bukkit.command.CommandSender sender,String[] args){
         if(!(sender instanceof org.bukkit.command.ConsoleCommandSender))return;
-        if(args.length==2&&args[1].equalsIgnoreCase("cancel")){try{setup.cancel();messages.send(sender,"setup.cancelled");}catch(java.io.UncheckedIOException e){messages.send(sender,"setup.failed");}return;}
+        if(args.length==2&&args[1].equalsIgnoreCase("cancel")){try{inspectedSetup=null;setup.cancel();messages.send(sender,"setup.cancelled");}catch(java.io.UncheckedIOException e){messages.send(sender,"setup.failed");}return;}
         if(session==null||session.pull==null){messages.send(sender,"setup.unavailable");return;}
         long now=System.currentTimeMillis();
-        if(args.length==1){try{messages.send(sender,"setup.code","code",setup.open(now,session.settings.token()));}catch(java.io.UncheckedIOException e){messages.send(sender,"setup.failed");}return;}
+        if(args.length==1){try{inspectedSetup=null;messages.send(sender,"setup.code","code",LinkCode.display(setup.open(now,session.settings.token())));}catch(java.io.UncheckedIOException e){messages.send(sender,"setup.failed");}return;}
         if(args.length==2&&args[1].equalsIgnoreCase("status")){
             var request=setup.peek(now);
+            inspectedSetup=request==null?null:request.id();
             if(request==null){messages.send(sender,"setup.none");return;}
             var c=request.credentials();
             messages.send(sender,"setup.pending","id",request.id(),"guild",c.guild(),"server",c.server(),"actor",c.actor(),"feature",c.feature());return;
         }
-        if(args.length==3&&args[1].equalsIgnoreCase("approve")){
-            var request=setup.pending(args[2],session.settings.token(),now);
+        if((args.length==2||args.length==3)&&args[1].equalsIgnoreCase("approve")){
+            String approval=args.length==3?args[2]:inspectedSetup;
+            if(approval==null){messages.send(sender,"setup.inspect-first");return;}
+            var request=setup.pending(approval,session.settings.token(),now);
             if(request==null){messages.send(sender,"setup.none");return;}
             try{
                 var c=request.credentials();
@@ -407,7 +412,8 @@ public final class OrionBridge extends JavaPlugin {
                 }
                 String originalToken=session.settings.token();
                 SetupConfig.provision(getDataFolder().toPath(),c,!getServer().getOnlineMode()&&installed("AuthMe"));
-                setup.approve(request,originalToken,System.currentTimeMillis());
+                setup.approve(request,originalToken,System.currentTimeMillis());inspectedSetup=null;
+                activity("setup-approved","feature",c.feature(),"guild",c.guild());
                 var result=reloadAll();
                 messages.send(sender,result==ReloadResult.APPLIED?"setup.applied":"setup.reload-needed");
             }catch(Exception e){getLogger().warning("Setup could not apply: "+(e instanceof java.io.IOException?e.getMessage():"Invalid setup settings"));messages.send(sender,"setup.failed");}
