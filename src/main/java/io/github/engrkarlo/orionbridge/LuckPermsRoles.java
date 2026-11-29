@@ -40,8 +40,11 @@ final class LuckPermsRoles implements AutoCloseable {
      * Bridge-owned transient grants cannot feed back into Discord output roles. */
     String directGroups(UUID uuid){
         User user=api.getUserManager().getUser(uuid);if(user==null)return null;
-        var names=user.data().toCollection().stream()
-            .filter(n->n instanceof InheritanceNode&&n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty())
+        var nodes=user.data().toCollection();
+        Set<String> denied=new HashSet<>();
+        for(var n:nodes)if(n instanceof InheritanceNode i&&!n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty())denied.add(i.getGroupName());
+        var names=nodes.stream()
+            .filter(n->n instanceof InheritanceNode i&&n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty()&&!denied.contains(i.getGroupName()))
             .map(n->((InheritanceNode)n).getGroupName()).filter(n->n.matches("[a-z0-9_-]{1,40}")).distinct().sorted().limit(101).toList();
         if(names.size()>100)return null; // unknown, never a truncated removal decision
         return "["+names.stream().map(OrionBridge::quote).collect(java.util.stream.Collectors.joining(","))+"]";

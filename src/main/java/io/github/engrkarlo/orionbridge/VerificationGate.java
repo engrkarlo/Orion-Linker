@@ -43,6 +43,7 @@ final class VerificationGate implements Listener,AutoCloseable {
     private final java.util.concurrent.ConcurrentMap<UUID,String> primaryGroups=new ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentMap<UUID,String> directGroups=new ConcurrentHashMap<>();
     private final Map<UUID,Long> lastRefreshHint=new HashMap<>();
+    private int rankSample;
     EditAuthorization editAuthorization(UUID player){
         var s=state.get(player);var t=trusted.get(player);long now=System.currentTimeMillis();
         if(!active||s==null||t==null||t.until()<=now||!s.verified(now))return null;
@@ -180,7 +181,8 @@ final class VerificationGate implements Listener,AutoCloseable {
         List<String> rows=new ArrayList<>();long now=System.currentTimeMillis();
         for(var s:state.snapshot()){
             if(s.identity()==null||rows.size()>=2000)continue;
-            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(directGroups.containsKey(s.player())?",\"directGroups\":"+directGroups.get(s.player()):"")+"}");
+            String direct=directGroups.get(s.player());
+            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(direct!=null?",\"directGroups\":"+direct:"")+"}");
         }
         String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
@@ -277,12 +279,15 @@ final class VerificationGate implements Listener,AutoCloseable {
         cachedSnapshot=null;
         long now=System.currentTimeMillis();
         state.pruneDetached(now);
+        boolean sampleRanks=++rankSample%5==0,rankChanged=false;
         for(Player p:plugin.getServer().getOnlinePlayers()){
             UUID id=p.getUniqueId();playerNames.put(id,p.getName());String identity=identities.resolve(p);var s=state.get(id);
             if(plugin.roles()!=null){
-                primaryGroups.put(id,plugin.roles().primary(id));
-                if(org.bukkit.Bukkit.getCurrentTick()%100==0||!directGroups.containsKey(id)){
-                    String groups=plugin.roles().directGroups(id);if(groups!=null)directGroups.put(id,groups);else directGroups.remove(id);
+                String primary=plugin.roles().primary(id);
+                if(!Objects.equals(primaryGroups.put(id,primary),primary))rankChanged=true;
+                if(sampleRanks||!directGroups.containsKey(id)){
+                    String groups=plugin.roles().directGroups(id),old=groups!=null?directGroups.put(id,groups):directGroups.remove(id);
+                    if(!Objects.equals(old,groups))rankChanged=true;
                 }
             }
             if(s==null||!Objects.equals(s.identity(),identity)){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);s=state.join(id,identity,now);lastShown.remove(id);cachedSnapshot=null;plugin.signal("verification");if(force)show(p);}
@@ -291,6 +296,7 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(!verified&&before){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);}
             if(force&&!verified&&(before||reopenSeconds>0&&now-lastShown.getOrDefault(id,now)>=reopenSeconds*1000L))show(p);
         }
+        if(rankChanged)plugin.signal("verification");
     }
     private boolean allowedCommand(Player p,String message){
         String[] parts=message.substring(1).trim().split("\\s+");
