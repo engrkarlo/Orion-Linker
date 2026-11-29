@@ -109,7 +109,7 @@ final class VerificationGate implements Listener,AutoCloseable {
                 if(!same(p,old)||!state.confirm(p.getUniqueId(),old.request(),old.claimant(),now))feedback="verification.feedback-confirm-error";
                 else{cachedSnapshot=null;plugin.signal("verification");feedback="verification.feedback-confirm";}
             }
-            case "close"->{lastShown.remove(p.getUniqueId());p.closeInventory();plugin.messages().send(p,"verification.feedback-close");return;}
+            case "close"->{if(force&&!current.verified(now))lastShown.put(p.getUniqueId(),now);else lastShown.remove(p.getUniqueId());p.closeInventory();plugin.messages().send(p,"verification.feedback-close");return;}
             default->{return;}
         }
         show(p,feedback);
@@ -151,7 +151,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         }
         if(args.length==0||args.length==1&&Set.of("account","help").contains(args[0].toLowerCase(Locale.ROOT))){show(p);return true;}
         if(args.length==1&&args[0].equalsIgnoreCase("link")){
-            long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&s.verified(now)){show(p,"verification.feedback-linked");return true;}
+            long now=System.currentTimeMillis();var s=state.expireChallenge(p.getUniqueId(),now);if(s!=null&&(s.verified(now)||s.linked()!=null)){show(p,s.verified(now)?"verification.feedback-linked":"verification.feedback-refresh");return true;}
             if(s!=null&&s.request()==null){var next=state.request(p.getUniqueId(),now);if(next!=s){cachedSnapshot=null;plugin.signal("verification");show(p,"verification.feedback-request");return true;}}
             show(p);return true;
         }
@@ -284,7 +284,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         var s=state.get(p.getUniqueId());
         return resolved!=null&&resolved.getPlugin().getName().equalsIgnoreCase("AuthMe")&&Set.of("login","register").contains(resolved.getName().toLowerCase(Locale.ROOT));
     }
-    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
+    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
     @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}
     @EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(restricted(e.getPlayer()))plugin.getServer().getScheduler().runTask(plugin,()->show(e.getPlayer()));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void move(PlayerMoveEvent e){

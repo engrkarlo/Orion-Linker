@@ -6,9 +6,9 @@
 
 1. Install the matching plugin JAR and start the server. In `plugins/OrionBridge/config.yml`, set the allocated **port** (not the Minecraft port). Keep `mode: pull`, `transport: AUTO`, and the default bind unless the host requires another.
 2. Configure the proxy to that allocation. Use a valid public certificate on port 443; forward HTTP and WebSocket upgrades, Authorization, X-Orion-* headers, and request bodies. Do not cache bridge requests. If the provider cannot upgrade WebSockets, HTTPS still works.
-3. In the Minecraft console, run `ob setup`. Copy the private temporary code (five minutes).
+3. In the Minecraft console, run `ob setup`. Copy the private six-character temporary code (five minutes).
 4. In Discord, use `/orionbridge setup` and select the registered Java server. Enter the public HTTPS origin and temporary code, not a permanent token.
-5. Check `ob setup status` in the console. Compare the Discord guild, registered server ID and requesting account with the private Discord prompt. Only if correct, run the displayed `ob setup approve <id>` command.
+5. Check `ob setup status` in the console. Compare the Discord guild, registered server ID and requesting account with the private Discord prompt. Only if correct, run the displayed `ob setup approve` after inspecting `ob setup status` command.
 6. Click **Complete pairing**, then **Check setup**. The token is stored privately and the control service is provisioned. If local activation is busy, run `ob reload` and check again. An unexpired pending pairing survives both process restarts. Open `/orionbridge setup` again to resume; if the response was lost, enter the original code again or complete an already approved claim. Expired requests require a new code.
 
 ## Choose what you want

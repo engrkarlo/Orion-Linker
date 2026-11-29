@@ -126,12 +126,20 @@ final class DashboardMenus implements Listener,AutoCloseable {
     private void input(Player p,boolean staff,String title,String hint,Consumer<String> action){
         if(staff?!admin(p):!verified(p))return;
         UUID token=UUID.randomUUID();screens.put(p.getUniqueId(),token);
-        Consumer<String> safe=text->{if(usable(p,staff,token)&&screens.remove(p.getUniqueId(),token))action.accept(text);};
+        Consumer<String> safe=text->deferAction(p,staff,token,()->action.accept(text));
         var legacy=LegacyComponentSerializer.legacySection();
         Component heading=themed("headings."+key(title),title),prompt=themed("inputs."+key(title),hint);
         if(Bedrock.detect(p)==Bedrock.Detection.BEDROCK&&Bedrock.input(p,plugin,legacy.serialize(heading),legacy.serialize(prompt),theme.getString("layout.input-placeholder",""),safe,()->{}))return;
         if(JavaDialogs.input(p,plugin,heading,prompt,themed("labels.submit","Submit"),themed("labels.cancel","Cancel"),Math.max(50,Math.min(300,theme.getInt("layout.input-width",240))),Math.max(50,Math.min(300,theme.getInt("layout.input-button-width",100))),safe))return;
         message(p,"input-unavailable","Input interface unavailable. Use the Discord dashboard.");
+    }
+    private void deferAction(Player p,boolean staff,UUID token,Runnable action){
+        plugin.getServer().getScheduler().runTaskLater(plugin,()->{
+            if(!p.isOnline())return;
+            if(!usable(p,staff,token)||!screens.remove(p.getUniqueId(),token)){message(p,"action-stale","This screen changed or access expired. Open the dashboard again.");return;}
+            message(p,"action-received","Action received.");
+            try{action.run();}catch(RuntimeException|LinkageError e){message(p,"action-error","Unable to complete this action. Try again.");}
+        },2L);
     }
     private boolean usable(Player p,boolean staff,UUID token){return open&&Objects.equals(screens.get(p.getUniqueId()),token)&&(staff?admin(p):verified(p));}
     private void show(Player p,boolean staff,String heading,String details,List<Entry> entries){show(p,staff,heading,themed("bodies."+key(heading),"<details>","details",details),entries);}
@@ -139,7 +147,7 @@ final class DashboardMenus implements Listener,AutoCloseable {
         if(staff?!admin(p):!verified(p))return;
         if(entries.isEmpty()||entries.size()>45)return;
         UUID token=UUID.randomUUID();screens.put(p.getUniqueId(),token);
-        Consumer<Integer> callback=index->{if(index>=0&&index<entries.size()&&usable(p,staff,token)){screens.remove(p.getUniqueId(),token);entries.get(index).action().run();}};
+        Consumer<Integer> callback=index->{if(index>=0&&index<entries.size())deferAction(p,staff,token,entries.get(index).action());};
         var detection=Bedrock.detect(p);
         var legacy=LegacyComponentSerializer.legacySection();
         if(detection==Bedrock.Detection.BEDROCK&&Bedrock.show(p,plugin,legacy.serialize(title(heading)),legacy.serialize(details),entries.stream().map(e->new Bedrock.Button(legacy.serialize(e.name()),e.image())).toList(),callback,()->{}))return;

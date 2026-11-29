@@ -3,7 +3,7 @@
 # Shared across Java dialogs, chest menus and Bedrock forms. Not the linking screen.
 # Use MiniMessage colors, e.g. <light_purple>Text</light_purple>. Keep placeholders.
 # Existing custom values are retained. Use /ob reload to apply changes.
-theme-version: 3
+theme-version: 4
 title-prefix: '<light_purple>OrionBridge</light_purple> <gray>·</gray> '
 # Button captions and common display labels.
 labels:
@@ -148,6 +148,9 @@ inputs:
   request-temp-ban: Duration and reason (e.g. 1h griefing)
 # Common feedback messages; editing text does not change enforcement.
 messages:
+  action-received: '<green>Action received.</green>'
+  action-stale: '<yellow>This screen changed or access expired. Open the dashboard again.</yellow>'
+  action-error: '<red>Unable to complete this action. Try again.</red>'
   verify-first: 'Verify first using /ob link.'
   report-unavailable: 'Reporting unavailable; contact staff in Discord.'
   report-queued: 'Report queued for staff review. For a formal appeal use the Discord verification panel.'

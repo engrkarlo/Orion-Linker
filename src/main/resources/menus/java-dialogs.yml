@@ -11,6 +11,7 @@ invite-line: '<gray>Join our Discord: <invite></gray>'
 # Each screen corresponds to a different step of the verification process.
 screens:
   welcome: '<white>Link your Discord account once.</white>'
+  waiting-auth: '<white>Your account is already linked.</white><newline><gray>Waiting for OrionBot to renew authorization. Refresh to check again.</gray>'
   authenticate: '<white>Authenticate your Minecraft account first.</white><newline><gray>Then refresh to start verification.</gray>'
   waiting: '<white>Requesting your private verification code…</white><newline><gray>OrionBot will deliver it shortly.</gray>'
   code: '<white>Enter this private code in the Discord verification panel:</white><newline><light_purple><code></light_purple><newline><gray>Never share it with another player.</gray>'

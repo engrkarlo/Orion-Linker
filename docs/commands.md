@@ -37,7 +37,7 @@ There is no OP bypass of mandatory verification. A staff profile relaxes only Or
 | --- | --- |
 | `ob setup` | Open a five-minute private setup request |
 | `ob setup status` | Inspect requester and requested feature |
-| `ob setup approve <id>` | Approve the matching pending request |
+| `ob setup approve` | Approve the exact request last inspected with `ob setup status` (legacy explicit ID also accepted) |
 | `ob setup cancel` | Cancel setup and revoke pending claim |
 | `ob status` | Diagnose initialized services |
 | `ob reload` | reloads all configuration, messages and menus|

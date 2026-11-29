@@ -42,6 +42,7 @@ final class VerificationMenus implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();String state;
         List<Action> actions=new ArrayList<>();
         if(s.verified(now)){state="verified";actions.add(new Action("close",close));}
+        else if(s.linked()!=null){state="waiting-auth";actions.add(new Action("refresh",refresh));}
         else if(s.identity()==null){state="authenticate";actions.add(new Action("refresh",refresh));}
         else if(s.confirmed()){state="pending";actions.add(new Action("refresh",refresh));}
         else if(s.claimant()!=null&&s.hasCode(now)){state="confirm";actions.add(new Action("confirm",confirm));actions.add(new Action("regenerate",request));}
@@ -50,7 +51,7 @@ final class VerificationMenus implements Listener,AutoCloseable {
         else{state="welcome";actions.add(new Action("link",request));}
         Component body=formatted(theme,"screens."+state,"Open /ob link for verification.",s,invite);
         if(!invite.isBlank()&&!s.verified(now)&&!theme.getString("screens."+state,"").contains("<invite>"))
-            body=body.append(Component.newline()).append(formatted(theme,"invite-line","<gray>Join Discord: <invite></gray>",s,invite));
+            body=body.append(Component.newline()).append(formatted(theme,"invite-line","<gray>Join Discord: <invite></gray>",s,invite).clickEvent(ClickEvent.openUrl(invite)));
         if(!notice.equals(Component.empty()))body=body.append(Component.newline()).append(Component.newline()).append(notice);
         return new Screen(formatted(theme,"title","OrionBridge | Account",s,invite),body,List.copyOf(actions));
     }

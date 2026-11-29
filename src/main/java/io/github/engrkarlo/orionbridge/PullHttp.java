@@ -20,6 +20,9 @@ final class PullHttp implements AutoCloseable {
     private final SetupRequest setup;
     private final ThreadPoolExecutor workers;
     private final byte[] authorization;
+    private final java.util.function.Consumer<String> connected;
+    private final java.util.concurrent.atomic.AtomicLong lastSuccess=new java.util.concurrent.atomic.AtomicLong();
+    private void connection(){long now=System.currentTimeMillis(),before=lastSuccess.getAndSet(now);if(before==0||now-before>90000)connected.accept("Authenticated bridge request accepted");}
     private volatile Snapshot latest;
     private final RequestAdmission admission=new RequestAdmission();
     boolean quiesce(){return admission.quiesce();}
@@ -28,7 +31,9 @@ final class PullHttp implements AutoCloseable {
     PullHttp(String bind,int port,String token,AuditEndpoint audit,ControlEndpoint control,SetupRequest setup) throws IOException {
         this(bind,port,token,audit,control,setup,"HTTP");
     }
-    PullHttp(String bind,int port,String token,AuditEndpoint audit,ControlEndpoint control,SetupRequest setup,String transport) throws IOException {
+    PullHttp(String bind,int port,String token,AuditEndpoint audit,ControlEndpoint control,SetupRequest setup,String transport) throws IOException {this(bind,port,token,audit,control,setup,transport,ignored->{});}
+    PullHttp(String bind,int port,String token,AuditEndpoint audit,ControlEndpoint control,SetupRequest setup,String transport,java.util.function.Consumer<String> connected) throws IOException {
+        this.connected=connected;
         this.token=token;this.audit=audit;this.control=control;this.setup=setup;
         authorization=("Bearer "+token).getBytes(StandardCharsets.UTF_8);
         workers=new ThreadPoolExecutor(2,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->{Thread t=new Thread(r,"OrionBridge-IO");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
@@ -79,6 +84,7 @@ final class PullHttp implements AutoCloseable {
                 if(java.util.Set.of("/v2/actions","/v2/verification","/v2/verification/batch","/v2/policy","/v2/chat","/v2/recovery","/v2/health","/v2/ranks").contains(ex.getRequestURI().getRawPath())&&control!=null)control.handle(ex);
                 else if(audit!=null)audit.handle(ex);
                 else ex.sendResponseHeaders(404,-1);
+                if(ex.getResponseCode()==200)connection();
             }finally{try{ex.close();}finally{admission.leave();}}
     }
     private void handleSetup(HttpExchange ex,SetupRequest setup,String token,boolean bootstrap)throws IOException{
@@ -122,7 +128,7 @@ final class PullHttp implements AutoCloseable {
             Snapshot value=latest;
             if(value==null||System.currentTimeMillis()-value.sentAt()>90000){ex.sendResponseHeaders(503,-1);return;}
             ex.sendResponseHeaders(200,value.json().length);
-            ex.getResponseBody().write(value.json());
+            ex.getResponseBody().write(value.json());connection();
         }finally{ex.close();}
     }
     @Override public void close(){latest=null;if(server!=null)server.stop(0);if(socketServer!=null)socketServer.close();workers.shutdownNow();}

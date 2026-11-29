@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — linking experience fixes
+
+- Six-character mixed alphanumeric player and console codes, with legacy in-flight code compatibility and bounded guessing attempts.
+- Reopen Java dialogs, Bedrock forms and inventory screens after a click; refresh checks the current authenticated session rather than stale request details. Regenerate and confirm retain strict request checks and display success/error feedback.
+- Display a configured Discord invite throughout linking, with clickable chat link; no repeated linking for an already linked account.
+- Console approval no longer needs a long copied ID after inspecting the pending request. Add connection, successful link and authorization logs without printing private player codes or signing keys.
+- Add action feedback to account/staff dashboards and short-code regression checks.
+
+
 ## 2.0.0-alpha.9 — crossplay and setup recovery
 
 - Automatically assign a stable per-server AuthMe realm for offline Java linking; preserve custom realms and resolve Floodgate identities by authenticated API, not name prefix.

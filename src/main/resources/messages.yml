@@ -75,6 +75,7 @@ chat:
 # Startup console appearance. Values are supplied by actual service state.
 console:
   activity:
+    connection: '<light_purple>[Connection]</light_purple> <green>Authenticated bridge connection successful.</green>'
     linked: '<light_purple>[Account]</light_purple> <green><player> successfully linked their Discord account.</green>'
     authorized: '<light_purple>[Account]</light_purple> <green><player> authorized.</green>'
     setup-approved: '<light_purple>[Setup]</light_purple> <green>Approved <feature> for Discord guild <guild>.</green>'

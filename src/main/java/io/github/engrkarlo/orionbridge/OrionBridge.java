@@ -84,10 +84,10 @@ public final class OrionBridge extends JavaPlugin {
         final HttpClient http;
         final StoredSkins storedSkins;
         final PullHttp pull;
-        Session(Settings settings, StoredSkins skins, AuditEndpoint audit,ControlEndpoint control,SetupRequest setup) throws java.io.IOException {
+        Session(Settings settings, StoredSkins skins, AuditEndpoint audit,ControlEndpoint control,SetupRequest setup,java.util.function.Consumer<String> connected) throws java.io.IOException {
             this.settings=settings; this.storedSkins=skins;
             this.http=settings.mode().equals("push")?HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build():null;
-            try {this.pull=settings.mode().equals("pull")?new PullHttp(settings.bind(),settings.port(),settings.token(),audit,control,setup,settings.transport()):null;}
+            try {this.pull=settings.mode().equals("pull")?new PullHttp(settings.bind(),settings.port(),settings.token(),audit,control,setup,settings.transport(),connected):null;}
             catch(java.io.IOException | RuntimeException e){worker.shutdownNow();if(http!=null)http.shutdownNow();throw e;}
         }
         void close(){try{if(pull!=null)pull.close();}finally{worker.shutdownNow();if(http!=null)http.shutdownNow();}}
@@ -365,7 +365,7 @@ public final class OrionBridge extends JavaPlugin {
             Plugin sr=getServer().getPluginManager().getPlugin("SkinsRestorer");
             if(sr!=null&&sr.isEnabled())skins=StoredSkins.connect(sr);
         }
-        Session next=new Session(settings,skins,audit==null?null:audit.endpoint,control,setup);
+        Session next=new Session(settings,skins,audit==null?null:audit.endpoint,control,setup,ignored->main(()->activity("connection")));
         session=next;
         try {task=getServer().getScheduler().runTaskTimer(this,()->metrics.measure("telemetry",()->collect(next)),1L,settings.seconds()*20L);}
         catch(RuntimeException e){stopSession();throw e;}
