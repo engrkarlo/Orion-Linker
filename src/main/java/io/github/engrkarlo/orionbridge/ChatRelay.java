@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 final class ChatRelay implements Listener,AutoCloseable {
-    private record Message(UUID id,long at,String identity,String name,String text,boolean staff,boolean linked){}
+    private record Message(UUID id,long at,String identity,String name,String text,boolean staff,boolean linked,String texture){}
     private final OrionBridge plugin;
     private final VerificationGate gate;
     private final LocalModeration moderation;
@@ -22,11 +22,15 @@ final class ChatRelay implements Listener,AutoCloseable {
     private final Map<String,Long> rate=new HashMap<>();
     private final AtomicLong dropped=new AtomicLong();
     private volatile boolean open=true;
+    private volatile Map<UUID,String> textures=Map.of();
+    private final org.bukkit.scheduler.BukkitTask skinRefresh;
+    private void sampleSkins(){var next=new HashMap<UUID,String>();for(Player p:plugin.getServer().getOnlinePlayers()){try{String texture=OrionBridge.textureId(p.getPlayerProfile().getTextures().getSkin());if(!texture.isEmpty())next.put(p.getUniqueId(),texture);}catch(RuntimeException ignored){}}textures=Map.copyOf(next);}
     ChatRelay(OrionBridge plugin,YamlConfiguration cfg,VerificationGate gate,LocalModeration moderation){
         this.plugin=plugin;this.gate=gate;this.moderation=moderation;
         outbound=cfg.getBoolean("chat.minecraft-to-discord",true);inbound=cfg.getBoolean("chat.discord-to-minecraft",true);staff=cfg.getBoolean("chat.staff-chat",false);
         requireLink=cfg.getBoolean("chat.require-link",true)||gate!=null&&gate.forced();
         plugin.getServer().getPluginManager().registerEvents(this,plugin);
+        skinRefresh=plugin.getServer().getScheduler().runTaskTimer(plugin,this::sampleSkins,1L,100L);
     }
     private static String clean(String value,int limit){
         String text=value.replaceAll("[\\p{Cntrl}]"," ").strip();
@@ -35,7 +39,7 @@ final class ChatRelay implements Listener,AutoCloseable {
     private boolean muted(String identity){
         return moderation!=null&&moderation.state.has(identity,System.currentTimeMillis(),SanctionState.Kind.MUTE,SanctionState.Kind.FREEZE,SanctionState.Kind.QUARANTINE,SanctionState.Kind.TEMP_BAN,SanctionState.Kind.PERMANENT_BAN);
     }
-    private synchronized boolean offer(String identity,String name,String text,boolean privateChat,boolean linked){
+    private synchronized boolean offer(String identity,String name,String text,boolean privateChat,boolean linked,String texture){
         if(!open||!outbound||identity==null||muted(identity)||!linked&&(requireLink||privateChat)||privateChat&&!staff)return false;
         long now=System.currentTimeMillis();expire(now);
         String key=identity+":"+privateChat;
@@ -44,7 +48,7 @@ final class ChatRelay implements Listener,AutoCloseable {
         rate.put(key,now);
         if(queue.size()>=512){queue.removeFirst();dropped.incrementAndGet();}
         String message=clean(text,500);if(message.isEmpty())return false;
-        queue.addLast(new Message(UUID.randomUUID(),now,identity,clean(name,64),message,privateChat,linked));
+        queue.addLast(new Message(UUID.randomUUID(),now,identity,clean(name,64),message,privateChat,linked,texture));
         plugin.signal("chat");
         return true;
     }
@@ -64,14 +68,14 @@ final class ChatRelay implements Listener,AutoCloseable {
             identity=moderation==null?null:moderation.identity(player);
             if(identity==null)identity="mc-unlinked:"+player;
         }
-        offer(identity,e.getPlayer().getName(),PlainTextComponentSerializer.plainText().serialize(e.message()),false,linked);
+        offer(identity,e.getPlayer().getName(),PlainTextComponentSerializer.plainText().serialize(e.message()),false,linked,textures.getOrDefault(player,""));
     }
     boolean requiresLink(){return requireLink;}
     boolean staffEnabled(){return open&&staff&&outbound;}
     boolean staff(Player p,String message){
         if(!open||!staff||gate==null||plugin.guard()==null||!plugin.guard().staffChat(p.getUniqueId()))return false;
         String identity=gate.linkedIdentity(p.getUniqueId());
-        if(identity==null||muted(identity)||!offer(identity,p.getName(),message,true,true))return false;
+        if(identity==null||muted(identity)||!offer(identity,p.getName(),message,true,true,textures.getOrDefault(p.getUniqueId(),"")))return false;
         Component line=plugin.messages().render("chat.staff-local","name",p.getName(),"message",clean(message,500));
         for(Player viewer:plugin.getServer().getOnlinePlayers())if(plugin.guard().staffChat(viewer.getUniqueId()))viewer.sendMessage(line);
         return true;
@@ -80,7 +84,7 @@ final class ChatRelay implements Listener,AutoCloseable {
         expire(System.currentTimeMillis());List<String> rows=new ArrayList<>();
         for(Message m:queue){
             if(rows.size()>=50)break;
-            rows.add("{\"id\":"+q(m.id().toString())+",\"at\":"+m.at()+",\"identity\":"+q(m.identity())+",\"name\":"+q(m.name())+",\"text\":"+q(m.text())+",\"staff\":"+m.staff()+",\"linked\":"+m.linked()+"}");
+            rows.add("{\"id\":"+q(m.id().toString())+",\"at\":"+m.at()+",\"identity\":"+q(m.identity())+",\"name\":"+q(m.name())+",\"text\":"+q(m.text()) +",\"texture\":"+q(m.texture())+",\"staff\":"+m.staff()+",\"linked\":"+m.linked()+"}");
         }
         return "{\"protocol\":2,\"requireLink\":"+requireLink+",\"queued\":"+queue.size()+",\"dropped\":"+dropped.get()+",\"messages\":["+String.join(",",rows)+"]}";
     }
@@ -123,5 +127,5 @@ final class ChatRelay implements Listener,AutoCloseable {
         }catch(InterruptedException e){Thread.currentThread().interrupt();result.cancel(false);return "BUSY";}
         catch(Exception e){result.cancel(false);return "BUSY";}
     }
-    @Override public synchronized void close(){open=false;HandlerList.unregisterAll(this);queue.clear();delivered.clear();rate.clear();}
+    @Override public synchronized void close(){open=false;skinRefresh.cancel();textures=Map.of();HandlerList.unregisterAll(this);queue.clear();delivered.clear();rate.clear();}
 }

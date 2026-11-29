@@ -135,6 +135,7 @@ final class CategoryConfig {
         int from=current.getInt("theme-version",1),to=defaults.getInt("theme-version",1);
         if(from>to)throw new LayoutException("Theme from a newer release: "+name);
         if(from==to)return;
+        if(name.equals("bedrock-forms")&&from<4&&"textures/items/trip_wire_source".equals(current.getString("buttons.link.image")))current.set("buttons.link.image","");
         merge(current,defaults,true);current.set("theme-version",to);
         backup(file,"v"+from);save(file,current);
     }

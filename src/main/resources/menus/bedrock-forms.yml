@@ -3,7 +3,7 @@
 # Automatically selected for Bedrock through Floodgate. Image paths are optional; material is not used.
 # Use MiniMessage colors. Keep <code>, <discord>, <discord_id> and <invite> placeholders where needed.
 # Never expose the private code in public chat. Use /ob reload to apply changes.
-theme-version: 3
+theme-version: 4
 title: '<light_purple>OrionBridge</light_purple> | <white>Account verification</white>'
 
 # The invite is shown on every unlinked screen when configured in verification.yml.
@@ -23,7 +23,7 @@ buttons:
   link:
     name: '<white>Link Discord Account</white>'
     material: TRIPWIRE_HOOK
-    image: 'textures/items/trip_wire_source'
+    image: ''
   refresh:
     name: '<white>Refresh</white>'
     material: CLOCK

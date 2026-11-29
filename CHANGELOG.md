@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — presentation polish
+
+- Publish sampled live skin texture IDs and authenticated player names for compatible OrionBot versions. Skin sampling runs on the main thread every five seconds, with no network lookup.
+- Migrate the legacy broken Bedrock link button texture to no icon; custom images are retained and the previous theme is backed up.
+
+
 ## 2.0.0-alpha.10 — linking experience fixes
 
 - Six-character mixed alphanumeric player and console codes, with legacy in-flight code compatibility and bounded guessing attempts.
