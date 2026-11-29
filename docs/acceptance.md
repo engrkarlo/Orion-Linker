@@ -35,3 +35,5 @@ Guard protection is a policy layer, not a replacement for permissions, backups a
 
 - Register a fresh AuthMe player using `/register` and `/reg`; test `/login`, `/l`, namespaced commands, conflicts and logout during a verification prompt. Check that a command owned by another plugin cannot bypass the gate.
 - Enable self-service unlinking in matching OrionBot and republish. Test Java and Bedrock online and offline, mandatory and optional modes, manual vs managed ranks, active moderation cases, repeat confirmation, stale leases, temporary trust, restart mid-cleanup, disconnected bridge and relink cooldown. Verify the bot reports pending cleanup rather than assuming enforcement.
+
+- Check alpha.12 forced linking after AuthMe registration/login, namespaced commands, logout, Floodgate login, refresh and regeneration, and already linked joins. Compare request-to-code timing with optional linking; test bursts and proxy fallback. Check direct persistent multi-group observations, transient grant loop prevention and unknown-group behavior.

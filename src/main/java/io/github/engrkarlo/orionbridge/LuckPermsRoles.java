@@ -36,6 +36,16 @@ final class LuckPermsRoles implements AutoCloseable {
         User user=api.getUserManager().getUser(uuid);
         return user==null?"":user.getPrimaryGroup();
     }
+    /** Observe only persistent, positive, non-expired global direct memberships.
+     * Bridge-owned transient grants cannot feed back into Discord output roles. */
+    String directGroups(UUID uuid){
+        User user=api.getUserManager().getUser(uuid);if(user==null)return null;
+        var names=user.data().toCollection().stream()
+            .filter(n->n instanceof InheritanceNode&&n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty())
+            .map(n->((InheritanceNode)n).getGroupName()).filter(n->n.matches("[a-z0-9_-]{1,40}")).distinct().sorted().limit(101).toList();
+        if(names.size()>100)return null; // unknown, never a truncated removal decision
+        return "["+names.stream().map(OrionBridge::quote).collect(java.util.stream.Collectors.joining(","))+"]";
+    }
     /** Signed, bounded queries for previously observed authenticated Java and unlinked Floodgate identities.
      * Runs on the HTTP worker; LuckPerms storage loading is asynchronous. */
     String rankQuery(String body){

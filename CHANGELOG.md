@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.12 — interactive linking and rank observations
+
+- Automatically request forced-mode codes only after authenticated identity is available; rate-limit refresh hints and wake the bot on identity changes.
+- Accept signed bounded interactive challenge batches with existing identity/session/expiry checks. Publish persistent direct LuckPerms groups without bridge-owned transient grants; unknown observations are omitted.
+
+
 ## 2.0.0-alpha.11 — authentication, unlinking and presentation
 
 - Clear managed Minecraft grants and trust when authorization expires; signed RESTRICT removes the session lease and returns forced-mode players to verification. Do not display a verification modal when AuthMe identity has changed.

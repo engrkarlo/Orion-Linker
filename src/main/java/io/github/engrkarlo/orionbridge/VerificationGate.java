@@ -41,6 +41,8 @@ final class VerificationGate implements Listener,AutoCloseable {
     private final java.util.concurrent.ConcurrentMap<UUID,Trust> trusted=new ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentMap<UUID,String> playerNames=new ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentMap<UUID,String> primaryGroups=new ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentMap<UUID,String> directGroups=new ConcurrentHashMap<>();
+    private final Map<UUID,Long> lastRefreshHint=new HashMap<>();
     EditAuthorization editAuthorization(UUID player){
         var s=state.get(player);var t=trusted.get(player);long now=System.currentTimeMillis();
         if(!active||s==null||t==null||t.until()<=now||!s.verified(now))return null;
@@ -97,7 +99,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         String feedback;
         var current=state.get(p.getUniqueId());long now=System.currentTimeMillis();
         switch(action){
-            case "refresh"->feedback="verification.feedback-refresh";
+            case "refresh"->{feedback="verification.feedback-refresh";if(now-lastRefreshHint.getOrDefault(p.getUniqueId(),0L)>=1000){lastRefreshHint.put(p.getUniqueId(),now);cachedSnapshot=null;plugin.signal("verification");}}
             case "request"->{
                 if(current.verified(now)||current.linked()!=null)feedback="verification.feedback-linked";
                 else if(!same(p,old))feedback="verification.feedback-updated";
@@ -127,13 +129,20 @@ final class VerificationGate implements Listener,AutoCloseable {
             if(!lastShown.containsKey(p.getUniqueId()))plugin.messages().send(p,"verification.authenticate-first");
             lastShown.put(p.getUniqueId(),now);return;
         }
+        // Request automatically only for a fresh authenticated forced session. The
+        // host still checks the central link and never issues a code for a linked identity.
+        if(force&&s.linked()==null&&s.request()==null){
+            var next=state.request(p.getUniqueId(),now);
+            if(next!=s){s=next;cachedSnapshot=null;plugin.signal("verification");}
+        }
         if(s.verified(now)){
             if(!lobby.restore(p,s.identity()))plugin.messages().send(p,"verification.return-unavailable");
         }else if(force)lobby.enter(p,s.identity());
         lastShown.put(p.getUniqueId(),now);
         Component notice=feedback==null?Component.empty():plugin.messages().render(feedback);
         if(feedback!=null)p.sendMessage(notice);
-        menus.show(p,s,invite,notice,()->menuAction(p,s,"request"),()->menuAction(p,s,"refresh"),()->menuAction(p,s,"confirm"),()->menuAction(p,s,"close"));
+        var displayed=s;
+        menus.show(p,displayed,invite,notice,()->menuAction(p,displayed,"request"),()->menuAction(p,displayed,"refresh"),()->menuAction(p,displayed,"confirm"),()->menuAction(p,displayed,"close"));
 
     }
     boolean playerCommand(Player p,String[] args){
@@ -171,9 +180,9 @@ final class VerificationGate implements Listener,AutoCloseable {
         List<String> rows=new ArrayList<>();long now=System.currentTimeMillis();
         for(var s:state.snapshot()){
             if(s.identity()==null||rows.size()>=2000)continue;
-            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+"}");
+            rows.add("{\"player\":"+q(s.player().toString())+",\"name\":"+q(playerNames.getOrDefault(s.player(),""))+",\"session\":"+q(s.session().toString())+",\"identity\":"+q(s.identity())+",\"request\":"+(s.request()==null?"null":q(s.request().toString()))+",\"regenerate\":"+s.regenerate()+",\"hasCode\":"+s.hasCode(now)+",\"claimant\":"+(s.claimant()==null?"null":q(s.claimant()))+",\"confirmed\":"+s.confirmed()+",\"leaseUntil\":"+s.leaseUntil()+",\"primaryGroup\":"+q(primaryGroups.getOrDefault(s.player(),""))+(directGroups.containsKey(s.player())?",\"directGroups\":"+directGroups.get(s.player()):"")+"}");
         }
-        String json="{\"protocol\":2,\"batchVerification\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
+        String json="{\"protocol\":2,\"batchVerification\":true,\"interactiveBatch\":true,\"resumeChallenges\":true,\"shortCodes\":true,\"taskScopes\":true,\"leaseSeconds\":"+(lease/1000)+",\"forced\":"+force+",\"sessions\":["+String.join(",",rows)+"]}";
         cachedSnapshot=new CachedSnapshot(nanos,json);return json;
     }
     private static String q(String v){return OrionBridge.quote(v);}
@@ -191,8 +200,8 @@ final class VerificationGate implements Listener,AutoCloseable {
         if(!active)return "{\"results\":[]}";
         String[] rows=body.split("\\n\\n",-1);
         if(rows.length>64||rows.length==0)return "{\"results\":[]}";
-        // One scheduled task, only lease/restriction changes; interactive linking
-        // remains on the individual route to keep GUI work out of bulk renewals.
+        // Bounded signed batch for lease/restriction or interactive challenge updates.
+        // Every row still validates the current authenticated identity and session.
         CompletableFuture<String> result=new CompletableFuture<>();
         try{
             plugin.getServer().getScheduler().runTask(plugin,()->{
@@ -201,7 +210,7 @@ final class VerificationGate implements Listener,AutoCloseable {
                 for(String row:rows){
                     if(result.isDone())return;
                     String value="INVALID";
-                    if(row.startsWith("LEASE\n")||row.startsWith("RESTRICT\n"))try{value=execute(row);}catch(RuntimeException ignored){}
+                    if(row.startsWith("LEASE\n")||row.startsWith("RESTRICT\n")||row.startsWith("OFFER\n")||row.startsWith("RESUME\n")||row.startsWith("CLAIM\n"))try{value=execute(row);}catch(RuntimeException ignored){}
                     receipts.add(q(value));
                 }
                 result.complete("{\"results\":["+String.join(",",receipts)+"]}");
@@ -270,8 +279,13 @@ final class VerificationGate implements Listener,AutoCloseable {
         state.pruneDetached(now);
         for(Player p:plugin.getServer().getOnlinePlayers()){
             UUID id=p.getUniqueId();playerNames.put(id,p.getName());String identity=identities.resolve(p);var s=state.get(id);
-            if(plugin.roles()!=null)primaryGroups.put(id,plugin.roles().primary(id));
-            if(s==null||!Objects.equals(s.identity(),identity)){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);s=state.join(id,identity,now);lastShown.remove(id);if(force)show(p);}
+            if(plugin.roles()!=null){
+                primaryGroups.put(id,plugin.roles().primary(id));
+                if(org.bukkit.Bukkit.getCurrentTick()%100==0||!directGroups.containsKey(id)){
+                    String groups=plugin.roles().directGroups(id);if(groups!=null)directGroups.put(id,groups);else directGroups.remove(id);
+                }
+            }
+            if(s==null||!Objects.equals(s.identity(),identity)){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);s=state.join(id,identity,now);lastShown.remove(id);cachedSnapshot=null;plugin.signal("verification");if(force)show(p);}
             s=state.expireChallenge(id,now);
             boolean verified=s.verified(now),before=Boolean.TRUE.equals(wasVerified.put(id,verified));
             if(!verified&&before){trusted.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);}
@@ -290,7 +304,7 @@ final class VerificationGate implements Listener,AutoCloseable {
         return false;
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
-    @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}
+    @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);directGroups.remove(id);lastRefreshHint.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}
     @EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(restricted(e.getPlayer()))plugin.getServer().getScheduler().runTask(plugin,()->show(e.getPlayer()));}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void move(PlayerMoveEvent e){
         if(restricted(e.getPlayer())&&e.getTo()!=null&&(e.getFrom().getWorld()!=e.getTo().getWorld()||e.getFrom().getX()!=e.getTo().getX()||e.getFrom().getY()!=e.getTo().getY()||e.getFrom().getZ()!=e.getTo().getZ()))e.setCancelled(true);
@@ -322,5 +336,5 @@ final class VerificationGate implements Listener,AutoCloseable {
         if(e.getDamager() instanceof Projectile projectile&&projectile.getShooter() instanceof Player p&&restricted(p))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void hurt(EntityDamageEvent e){if(e.getEntity() instanceof Player p&&restricted(p))e.setCancelled(true);}
-    @Override public void close(){active=false;refresh.cancel();HandlerList.unregisterAll(this);menus.close();state.clear();trusted.clear();primaryGroups.clear();playerNames.clear();}
+    @Override public void close(){active=false;refresh.cancel();HandlerList.unregisterAll(this);menus.close();state.clear();trusted.clear();primaryGroups.clear();directGroups.clear();lastRefreshHint.clear();playerNames.clear();}
 }
