@@ -2,6 +2,8 @@
 
 ## Unreleased — presentation polish
 
+- Resolve AuthMe commands consistently through the server command map in verification and Guard, allowing authentication aliases only when the actual command owner is the enabled AuthMe plugin. Add authentication command regression coverage.
+
 - Publish sampled live skin texture IDs and authenticated player names for compatible OrionBot versions. Skin sampling runs on the main thread every five seconds, with no network lookup.
 - Migrate the legacy broken Bedrock link button texture to no icon; custom images are retained and the previous theme is backed up.
 

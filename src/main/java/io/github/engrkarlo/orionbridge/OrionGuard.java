@@ -196,16 +196,15 @@ final class OrionGuard implements Listener,AutoCloseable {
     private boolean frozen(UUID id){return containment.denied(subject(id),GuardContainment.Type.FREEZE,System.currentTimeMillis())||lockdown()&&!profile(id).lockdown();}
     private boolean blocked(Player p){return frozen(p.getUniqueId());}
     private boolean denied(Player p,GuardContainment.Type type){return blocked(p)||containment.denied(subject(p.getUniqueId()),type,System.currentTimeMillis());}
-    private boolean safeCommand(String raw,Command command){
-        if(!(command instanceof PluginIdentifiableCommand owned))return false;
-        return owned.getPlugin()==plugin&&command.getName().equals("ob")
-            ||owned.getPlugin().getName().equalsIgnoreCase("AuthMe")&&Set.of("login","register").contains(command.getName().toLowerCase(Locale.ROOT));
+    private boolean safeCommand(Command command){
+        return command instanceof PluginIdentifiableCommand owned&&owned.getPlugin()==plugin&&command.getName().equals("ob")
+            ||AuthCommands.allowed(plugin.getServer(),command);
     }
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true) public void command(PlayerCommandPreprocessEvent e){
         Player player=e.getPlayer();String input=e.getMessage();
         String raw=input.substring(1).stripLeading().split("\\s+",2)[0].toLowerCase(Locale.ROOT);
         Command resolved=plugin.getServer().getCommandMap().getCommand(raw);
-        if(safeCommand(raw,resolved))return;
+        if(safeCommand(resolved))return;
         if(denied(player,GuardContainment.Type.COMMAND_RESTRICTION)){e.setCancelled(true);return;}
         String owner=resolved instanceof PluginIdentifiableCommand pc?pc.getPlugin().getName().toLowerCase(Locale.ROOT):"minecraft";
         String canonical=resolved==null?raw:resolved.getName().toLowerCase(Locale.ROOT);

@@ -7,7 +7,8 @@ import org.bukkit.event.block.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
-import org.bukkit.command.PluginCommand;
+import org.bukkit.command.Command;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.configuration.file.YamlConfiguration;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -279,12 +280,11 @@ final class VerificationGate implements Listener,AutoCloseable {
     private boolean allowedCommand(Player p,String message){
         String[] parts=message.substring(1).trim().split("\\s+");
         String cmd=parts[0].toLowerCase(Locale.ROOT);
-        PluginCommand resolved=plugin.getServer().getPluginCommand(cmd);
-        if(resolved!=null&&resolved.getPlugin()==plugin&&resolved.getName().equals("ob")){
+        Command resolved=plugin.getServer().getCommandMap().getCommand(cmd);
+        if(resolved instanceof PluginIdentifiableCommand owned&&owned.getPlugin()==plugin&&resolved.getName().equals("ob")){
             return parts.length==1||parts.length==2&&Set.of("link","account","help").contains(parts[1].toLowerCase(Locale.ROOT))||parts.length==3&&parts[1].equalsIgnoreCase("help")||parts.length==3&&parts[1].equalsIgnoreCase("confirm")&&parts[2].matches("[a-fA-F0-9-]{36}");
         }
-        var s=state.get(p.getUniqueId());
-        return resolved!=null&&resolved.getPlugin().getName().equalsIgnoreCase("AuthMe")&&Set.of("login","register").contains(resolved.getName().toLowerCase(Locale.ROOT));
+        return AuthCommands.allowed(plugin.getServer(),resolved);
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){Player p=e.getPlayer();trusted.remove(p.getUniqueId());var joined=state.join(p.getUniqueId(),identities.resolve(p));cachedSnapshot=null;plugin.signal("verification");if(force){plugin.getServer().getScheduler().runTaskLater(plugin,()->{var current=state.get(p.getUniqueId());if(active&&p.isOnline()&&current!=null&&current.session().equals(joined.session())&&!current.verified(System.currentTimeMillis()))show(p);},40L);}}
     @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();state.quit(id);cachedSnapshot=null;plugin.signal("verification");lobby.forget(id);trusted.remove(id);primaryGroups.remove(id);playerNames.remove(id);if(plugin.roles()!=null)plugin.roles().clear(id);identities.forget(id);lastShown.remove(id);wasVerified.remove(id);}

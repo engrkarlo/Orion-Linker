@@ -35,6 +35,7 @@ jobs:
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.ShortLinkSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.SetupRequestSmoke
       - run: mvn -B dependency:build-classpath -Dmdep.outputFile=target/test-classpath
+      - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.AuthCommandsSmoke
       - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.SetupHttpSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.BridgeWireSmoke
       - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.SocketTransportSmoke
