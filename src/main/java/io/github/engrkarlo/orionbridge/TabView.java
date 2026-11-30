@@ -27,6 +27,12 @@ final class TabView {
     private Component component(Object o){
         if(o instanceof Component c)return c;
         Object adventure=optional(o,"toAdventure");if(adventure instanceof Component c)return c;
+        Object raw=optional(o,"getText");if(raw instanceof String s){
+            Component c=Component.text(s);Object modifier=optional(o,"getModifier"),font=optional(modifier,"getFont"),color=optional(optional(modifier,"getColor"),"getRgb");
+            if(font instanceof String k)try{c=c.font(net.kyori.adventure.key.Key.key(k));}catch(RuntimeException ignored){}
+            if(color instanceof Number rgb)c=c.color(net.kyori.adventure.text.format.TextColor.color(rgb.intValue()));
+            Object children=optional(o,"getExtra");if(children instanceof Iterable<?> list){int n=0;for(Object child:list){if(++n>64)break;c=c.append(component(child));}}return c;
+        }
         Object legacy=optional(o,"toLegacyText");
         return legacy instanceof String s?LegacyComponentSerializer.legacySection().deserialize(s):Component.empty();
     }
@@ -58,17 +64,17 @@ final class TabView {
                 Object pattern=get(view,"getPattern"),manager=get(view,"getManager"),direction=get(get(manager,"getConfiguration"),"getDirection");
                 int slots=Math.min(80,Math.max(0,((Number)get(pattern,"getSlotCount")).intValue()));if(slots==0)return null;
                 Map<?,?> fixed=get(pattern,"getFixedSlots") instanceof Map<?,?> map?map:Map.of();
-                var rows=new ArrayList<OrionRender.Person>(Collections.nCopies(slots,null));
+                var rows=new ArrayList<OrionRender.Person>(Collections.nCopies(slots,null));var translated=new TreeSet<Integer>();for(int slot=1;slot<=slots;slot++)translated.add(((Number)get(direction,"translateSlot",slot)).intValue());if(translated.size()!=slots)return null;var orderList=new ArrayList<>(translated);
                 for(int slot=1;slot<=slots;slot++){
                     int order=((Number)get(direction,"translateSlot",slot)).intValue(); // TAB direction is 1-based
-                    if(order<1||order>slots)return null;
+                    if(order<1||order>80)return null;
                     UUID id=(UUID)get(manager,"getUUID",slot);
                     Component text=fixed.containsKey(slot)&&names.containsKey(id)?component(names.get(id)):Component.empty();
-                    rows.set(order-1,new OrionRender.Person("",OrionRender.spans(text),"",-1,0));
+                    rows.set(orderList.indexOf(order),new OrionRender.Person("",OrionRender.spans(text),"",-1,0));
                 }
-                for(Player p:visible){if(!viewer.canSee(p))continue;Object t=optional(api,"getPlayer",p.getUniqueId()),slot=optional(view,"getSlot",t);if(slot==null)continue;
+                for(Player p:visible){if(!viewer.canSee(p))continue;Object t=optional(api,"getPlayer",p.getUniqueId());if(t==null)continue;Object slot=optional(view,"getSlot",t);if(slot==null)continue;
                     Object id=optional(slot,"getUniqueId");if(id==null)continue;
-                    int index=-1;for(int i=1;i<=slots;i++)if(id.equals(optional(manager,"getUUID",i))){index=((Number)get(direction,"translateSlot",i)).intValue()-1;break;}
+                    int index=-1;for(int i=1;i<=slots;i++)if(id.equals(optional(manager,"getUUID",i))){index=orderList.indexOf(((Number)get(direction,"translateSlot",i)).intValue());break;}
                     if(index<0||index>=slots)continue;
                     var person=people.get(p.getUniqueId());if(person==null)continue;Component name=names.containsKey(id)?component(names.get(id)):format(formatter,t,p);
                     rows.set(index,new OrionRender.Person(person.name(),OrionRender.spans(name),person.texture(),person.ping(),person.weight()));

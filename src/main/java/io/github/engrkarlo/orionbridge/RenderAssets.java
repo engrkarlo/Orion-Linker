@@ -26,7 +26,13 @@ final class RenderAssets {
             data.put(name,value);size=next;
         }
         void merge(Map<String,byte[]> files){files.forEach(this::put);}
-        void read(String name,InputStream input)throws IOException{if(asset(name)&&size<TOTAL_MAX)put(name,input.readNBytes(FILE_MAX+1));}
+        void layer(String name,byte[] value){
+            byte[] lower=data.get(name);if(lower!=null&&name.endsWith(".json")&&!Arrays.equals(lower,value))try{
+                JsonObject upper=JsonParser.parseString(new String(value,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();JsonArray high=upper.getAsJsonArray("providers"),low=JsonParser.parseString(new String(lower,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("providers");
+                if(high!=null&&low!=null){int limit=512;for(JsonElement p:low){if(high.size()>=limit)break;high.add(p);}value=upper.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);}
+            }catch(RuntimeException ignored){}put(name,value);
+        }
+        void read(String name,InputStream input)throws IOException{if(asset(name)&&size<TOTAL_MAX){byte[] data=input.readNBytes(FILE_MAX+1);if(data.length<=FILE_MAX)layer(name,data);}}
         Set<String> referencedTextures(){
             Set<String> needed=new HashSet<>();
             for(var e:data.entrySet()){if(!e.getKey().endsWith(".json"))continue;try{

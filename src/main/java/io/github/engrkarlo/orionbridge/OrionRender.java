@@ -33,6 +33,11 @@ final class OrionRender implements AutoCloseable,Listener {
     private volatile int registeredGlyphs;
     private volatile String oraxenState="NOT_DETECTED",tabSource="WAITING";
     private final TabView tabView=new TabView();
+    private final String version;
+    private final java.util.concurrent.ExecutorService vanillaWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"OrionRender-VanillaFonts");t.setDaemon(true);return t;});
+    private volatile String vanillaState="WAITING";
+    private volatile Path vanillaPack;
+    private final java.util.concurrent.atomic.AtomicBoolean vanillaStarted=new java.util.concurrent.atomic.AtomicBoolean();
     TabView tabView(){return tabView;}
     private final ConcurrentMap<String,Map<String,byte[]>> generated=new ConcurrentHashMap<>();
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,"OrionRender");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
@@ -46,7 +51,7 @@ final class OrionRender implements AutoCloseable,Listener {
     private Map<String,Long> scanStamps=Map.of();
     private volatile String status="{\"state\":\"WAITING\",\"glyphs\":0}";
     OrionRender(OrionBridge plugin){
-        this.plugin=plugin;
+        this.plugin=plugin;version=plugin.getServer().getMinecraftVersion();
         roots.add(plugin.getDataFolder().toPath().resolve("render-packs"));
         hook("Oraxen","io.th0rgal.oraxen.api.events.OraxenPackGeneratedEvent",this::oraxen,"pack");
         hook("Nexo","com.nexomc.nexo.api.events.resourcepack.NexoPostPackGenerateEvent",this::nexo,"pack");
@@ -148,8 +153,12 @@ final class OrionRender implements AutoCloseable,Listener {
             if(value.isBlank())return null;Path path=Path.of(value).toAbsolutePath().normalize(),server=Path.of(".").toRealPath();if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)&&path.toRealPath().startsWith(server)&&path.getFileName().toString().endsWith(".zip"))return path;
         }catch(IOException|RuntimeException ignored){}return null;
     }
+    private void startVanilla(){
+        if(!vanillaStarted.compareAndSet(false,true)||closed)return;
+        try{vanillaWorker.execute(()->{try{vanillaState="LOADING";vanillaPack=new VanillaFonts(plugin.getDataFolder().toPath().resolve("render-cache"),version).load();vanillaState="READY";dirty=true;result=null;}catch(Exception|LinkageError e){vanillaState="UNAVAILABLE";}finally{vanillaWorker.shutdown();}});}catch(RejectedExecutionException ignored){}
+    }
     private void refreshAssets(){
-        long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;
+        startVanilla();long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;
         boolean invalidated=dirty;dirty=false;lastScan=now;
         Map<String,Long> stamps=new HashMap<>();for(Path root:roots)try{if(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)){try(var paths=Files.walk(root,12)){var it=paths.iterator();int scanned=0;while(it.hasNext()&&scanned++<24000){Path p=it.next();if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){String name=p.getFileName().toString();if(name.endsWith(".json")||name.endsWith(".png")||name.endsWith(".zip"))stamps.put(p.toString(),Files.getLastModifiedTime(p,LinkOption.NOFOLLOW_LINKS).toMillis()^Files.size(p));}}}}}catch(IOException|RuntimeException ignored){}
         Path official=oraxenExport();if(official!=null)try{stamps.put(official.toString(),Files.getLastModifiedTime(official,LinkOption.NOFOLLOW_LINKS).toMillis()^Files.size(official));}catch(IOException ignored){}
@@ -163,17 +172,19 @@ final class OrionRender implements AutoCloseable,Listener {
             }}
         }catch(IOException|RuntimeException e){errors++;}}
         if(official!=null&&!archives.contains(official))archives.add(official);
+        if(vanillaPack!=null)try{bytes.zip(vanillaPack,true,Set.of());sources++;}catch(IOException|RuntimeException e){errors++;}
         for(Path root:directories)try{bytes.directory(root,true,Set.of());sources++;}catch(IOException|RuntimeException e){errors++;}
         for(Path zip:archives)try{bytes.zip(zip,true,Set.of());sources++;}catch(IOException|RuntimeException e){errors++;}
-        for(String provider:List.of("OraxenAPI","Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null){files.forEach((name,data)->{if(name.endsWith(".json"))bytes.put(name,data);});sources++;}}
+        for(String provider:List.of("OraxenAPI","Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null){files.forEach((name,data)->{if(name.endsWith(".json"))bytes.layer(name,data);});sources++;}}
         Set<String> needed=bytes.referencedTextures();
+        if(vanillaPack!=null)try{bytes.zip(vanillaPack,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(Path root:directories)try{bytes.directory(root,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(Path zip:archives)try{bytes.zip(zip,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(String provider:List.of("OraxenAPI","Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null)files.forEach((name,data)->{if(needed.contains(name))bytes.put(name,data);});}
         assets=RenderAssets.build(bytes.data);
         status="{\"state\":\"READY\",\"providers\":"+providers.size()+",\"sources\":"+sources+",\"glyphs\":"+assets.glyphs.size()+",\"fonts\":"+assets.fonts+",\"unsupported\":"+assets.skipped+",\"errors\":"+errors+"}";
     }
-    String status(){return status.substring(0,status.length()-1)+",\"oraxen\":"+OrionBridge.quote(oraxenState)+",\"registeredGlyphs\":"+registeredGlyphs+",\"tabSource\":"+OrionBridge.quote(tabSource)+"}";}
+    String status(){return status.substring(0,status.length()-1)+",\"oraxen\":"+OrionBridge.quote(oraxenState)+",\"registeredGlyphs\":"+registeredGlyphs+",\"tabSource\":"+OrionBridge.quote(tabSource)+",\"vanillaFont\":"+OrionBridge.quote(vanillaState)+"}";}
     String request(String title){
         long now=System.currentTimeMillis();Result old=result;if(old!=null&&now-old.at()<5000&&!dirty)return old.json();
         if(closed)return "{\"state\":\"UNAVAILABLE\"}";
@@ -252,5 +263,5 @@ final class OrionRender implements AutoCloseable,Listener {
         g.dispose();ByteArrayOutputStream out=new ByteArrayOutputStream();ImageIO.write(image,"PNG",out);if(out.size()>600000)return "{\"state\":\"ERROR\",\"reason\":\"image limit\"}";
         return "{\"state\":\"READY\",\"count\":"+roster.count()+",\"glyphs\":"+assets.glyphs.size()+",\"source\":"+OrionBridge.quote(roster.source())+",\"png\":\""+Base64.getEncoder().encodeToString(out.toByteArray())+"\"}";
     }
-    @Override public void close(){closed=true;HandlerList.unregisterAll(this);worker.shutdownNow();generated.clear();result=null;}
+    @Override public void close(){closed=true;HandlerList.unregisterAll(this);worker.shutdownNow();vanillaWorker.shutdownNow();generated.clear();result=null;}
 }
