@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-alpha.19 — Live tablist reconstruction
+
+- Read active TAB header/footer, tracked player names, sorting and compatible layout slots, with Bukkit fallback.
+- Discover Oraxen registered glyph metadata independently of generation events; accept both export key spellings, report provider state and missing source assets.
+- Compact, measured Minecraft-style compositor; omit unresolved private-use glyph squares. Retain shaded transport for compatibility.
+
+
 ## 2.0.0-alpha.18 — OrionRender preview
 
 - Signed on-demand tablist image endpoint, private selective bitmap font indexing, Oraxen/Nexo generation hooks and ItemsAdder local export discovery. No pack protection settings are modified.

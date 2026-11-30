@@ -449,10 +449,10 @@ public final class OrionBridge extends JavaPlugin {
     private final java.util.concurrent.ConcurrentMap<UUID,ObservedSkin> observedSkins=new java.util.concurrent.ConcurrentHashMap<>();
     String observedTexture(UUID id){var skin=observedSkins.get(id);return skin!=null&&System.currentTimeMillis()-skin.at()<90000?skin.texture():"";}
     OrionRender.Roster renderRoster(String title){
-        var current=session;List<OrionRender.Person> list=new ArrayList<>();int count=0;
+        var current=session;List<OrionRender.Person> list=new ArrayList<>();List<Player> visible=new ArrayList<>();java.util.Map<UUID,OrionRender.Person> people=new java.util.HashMap<>();int count=0;
         if(current!=null)for(Player p:getServer().getOnlinePlayers()){
             if(p.hasPermission("orionbridge.hide")||(current.settings.hideVanished()&&p.getMetadata("vanished").stream().anyMatch(v->v.asBoolean()))||(current.settings.respectListing()&&!p.isAllowingServerListings()))continue;
-            count++;if(list.size()>=80)continue;
+            count++;if(list.size()>=80)continue;visible.add(p);
             String texture="";try{texture=textureId(p.getPlayerProfile().getTextures().getSkin());}catch(RuntimeException ignored){}if(texture.isEmpty())texture=observedTexture(p.getUniqueId());
             var name=p.playerListName();if(name==null)name=net.kyori.adventure.text.Component.text(p.getName());int weight=0;
             if(getServer().getPluginManager().isPluginEnabled("LuckPerms"))try{
@@ -468,10 +468,15 @@ public final class OrionBridge extends JavaPlugin {
                     }
                 }
             }catch(RuntimeException|LinkageError ignored){}
-            list.add(new OrionRender.Person(p.getName(),OrionRender.spans(name),texture,Math.max(0,p.getPing()),weight));
+            var person=new OrionRender.Person(p.getName(),OrionRender.spans(name),texture,Math.max(0,p.getPing()),weight);list.add(person);people.put(p.getUniqueId(),person);
         }
         list.sort(java.util.Comparator.comparingInt(OrionRender.Person::weight).reversed().thenComparing(OrionRender.Person::name,String.CASE_INSENSITIVE_ORDER));
-        return new OrionRender.Roster(title,count,getServer().getMaxPlayers(),List.copyOf(list));
+        var tab=render==null?null:render.tabView().read(getServer().getPluginManager().getPlugin("TAB"),visible,people);
+        if(tab!=null)return new OrionRender.Roster(title,count,getServer().getMaxPlayers(),tab.rows(),tab.header(),tab.footer(),tab.slots(),tab.source());
+        Player viewer=visible.stream().filter(p->!p.isOp()&&!p.hasPermission("orionbridge.admin")&&!p.hasPermission("tab.seevanished")).min(java.util.Comparator.comparing(Player::getName,String.CASE_INSENSITIVE_ORDER)).orElse(null);
+        var header=viewer==null?java.util.List.<java.util.List<OrionRender.Span>>of():OrionRender.lines(viewer.playerListHeader()==null?net.kyori.adventure.text.Component.empty():viewer.playerListHeader());
+        var footer=viewer==null?java.util.List.<java.util.List<OrionRender.Span>>of():OrionRender.lines(viewer.playerListFooter()==null?net.kyori.adventure.text.Component.empty():viewer.playerListFooter());
+        return new OrionRender.Roster(title,count,getServer().getMaxPlayers(),List.copyOf(list),header,footer,0,header.isEmpty()&&footer.isEmpty()?"ROSTER_FALLBACK":"BUKKIT");
     }
     private void collect(Session current) {
         if (session!=current||!current.retry.ready(System.nanoTime())||!current.busy.compareAndSet(false, true)) return;

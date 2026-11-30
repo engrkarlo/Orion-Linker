@@ -122,5 +122,5 @@ final class RenderAssets {
         }
         return new RenderAssets(result,fonts,skipped);
     }
-    Glyph glyph(String font,int cp){return glyphs.get(new GlyphKey(font,cp));}
+    Glyph glyph(String font,int cp){Glyph g=glyphs.get(new GlyphKey(font,cp));return g!=null||font.equals(DEFAULT)?g:glyphs.get(new GlyphKey(DEFAULT,cp));}
 }
