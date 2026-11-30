@@ -2,7 +2,7 @@
 # Edit these MiniMessage strings to change wording, colors and formatting.
 # Keep dynamic placeholders intact. User-provided values are inserted literally.
 # /ob reload applies changes. The security checks never depend on wording.
-theme-version: 7
+theme-version: 8
 commands:
   unknown: '<red>✗ Unknown OrionBridge command.</red> <gray>Use /ob help.</gray>'
   denied: '<red>✗ You cannot use this command right now.</red> <gray>Check your permissions, verification and enabled features.</gray>'
@@ -128,6 +128,11 @@ console:
     worldedit: 'WorldEdit'
     fastasyncworldedit: 'FastAsyncWorldEdit'
     coreprotect: 'CoreProtect'
+    renderer: 'OrionRender'
+    tab: 'TAB'
+    oraxen: 'Oraxen'
+    nexo: 'Nexo'
+    itemsadder: 'ItemsAdder'
   fields:
     active: '<gray>  <label> </gray><green><value></green>'
     error: '<gray>  <label> </gray><red><value></red>'

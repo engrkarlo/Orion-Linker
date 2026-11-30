@@ -24,7 +24,7 @@ final class ChatRelay implements Listener,AutoCloseable {
     private volatile boolean open=true;
     private volatile Map<UUID,String> textures=Map.of();
     private final org.bukkit.scheduler.BukkitTask skinRefresh;
-    private void sampleSkins(){var next=new HashMap<UUID,String>();for(Player p:plugin.getServer().getOnlinePlayers()){try{String texture=OrionBridge.textureId(p.getPlayerProfile().getTextures().getSkin());if(!texture.isEmpty())next.put(p.getUniqueId(),texture);}catch(RuntimeException ignored){}}textures=Map.copyOf(next);}
+    private void sampleSkins(){var next=new HashMap<UUID,String>();for(Player p:plugin.getServer().getOnlinePlayers()){try{String texture=OrionBridge.textureId(p.getPlayerProfile().getTextures().getSkin());if(texture.isEmpty())texture=plugin.observedTexture(p.getUniqueId());if(!texture.isEmpty())next.put(p.getUniqueId(),texture);}catch(RuntimeException ignored){}}textures=Map.copyOf(next);}
     ChatRelay(OrionBridge plugin,YamlConfiguration cfg,VerificationGate gate,LocalModeration moderation){
         this.plugin=plugin;this.gate=gate;this.moderation=moderation;
         outbound=cfg.getBoolean("chat.minecraft-to-discord",true);inbound=cfg.getBoolean("chat.discord-to-minecraft",true);staff=cfg.getBoolean("chat.staff-chat",false);

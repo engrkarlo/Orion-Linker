@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-alpha.20 — Large glyphs and useful hook diagnostics
+
+- Fix tall custom header glyph bounds, legacy reset rendering and translucent gray tablist panels.
+- Add Steve/default head fallback and reuse observed saved skins in chat.
+- Report renderer and pack provider hooks in startup banner, with state-change asset diagnostics and rate-limited missing glyph warnings.
+
+
 ## 2.0.0-alpha.19 — Live tablist reconstruction
 
 - Read active TAB header/footer, tracked player names, sorting and compatible layout slots, with Bukkit fallback.

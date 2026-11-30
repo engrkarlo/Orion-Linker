@@ -28,6 +28,11 @@ final class OrionRender implements AutoCloseable,Listener {
     private final List<Path> roots=new CopyOnWriteArrayList<>();
     private final List<String> providers=new CopyOnWriteArrayList<>();
     private final Map<String,Plugin> hooked=new HashMap<>();
+    private final ConcurrentMap<String,String> hookStates=new ConcurrentHashMap<>(),logStates=new ConcurrentHashMap<>();
+    private long lastMissingWarning;
+    private int tintPixels;
+    String hookSummary(String name){return hookStates.getOrDefault(name,"Not loaded");}
+    private void stateLog(String key,String value,boolean warning){if(closed||value.equals(logStates.put(key,value)))return;if(warning)plugin.getLogger().warning("[OrionRender] "+key+": "+value);else plugin.getLogger().info("[OrionRender] "+key+": "+value);}
     private Path oraxenSettings;
     private Plugin oraxenPlugin;
     private long lastOraxenRead;
@@ -74,11 +79,12 @@ final class OrionRender implements AutoCloseable,Listener {
     private void hook(String name,String event,java.util.function.Consumer<Event> handler,String folder){
         Plugin p=plugin.getServer().getPluginManager().getPlugin(name);if(p==null)for(Plugin candidate:plugin.getServer().getPluginManager().getPlugins())if(name.equalsIgnoreCase(candidate.getName())){p=candidate;break;}if(p==null||!p.isEnabled())return;
         if(!providers.contains(name))providers.add(name);Path root=p.getDataFolder().toPath().resolve(folder);if(!roots.contains(root))roots.add(root);if(name.equals("Oraxen")){oraxenSettings=p.getDataFolder().toPath().resolve("settings.yml");oraxenPlugin=p;oraxenState="DETECTED";}
-        if(hooked.get(name)==p)return;hooked.put(name,p);
+        if(hooked.get(name)==p)return;hooked.put(name,p);hookStates.put(name,"Detected · local assets");
         try{
             Class<? extends Event> type=Class.forName(event,false,p.getClass().getClassLoader()).asSubclass(Event.class);
-            plugin.getServer().getPluginManager().registerEvent(type,this,EventPriority.MONITOR,(listener,e)->{if(closed)return;try{handler.accept(e);}catch(RuntimeException|LinkageError ignored){}finally{dirty=true;result=null;}},plugin);
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+            plugin.getServer().getPluginManager().registerEvent(type,this,EventPriority.MONITOR,(listener,e)->{if(closed)return;try{handler.accept(e);}catch(RuntimeException|LinkageError problem){stateLog(name+" event","Asset capture failed ("+problem.getClass().getSimpleName()+")",true);}finally{dirty=true;result=null;}},plugin);
+            hookStates.put(name,"Generation hook active"+(name.equals("Oraxen")?" · font API on demand":""));stateLog(name,"Generation hook active",false);
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){hookStates.put(name,"Event unavailable · local/API fallback");stateLog(name,"Generation event unavailable ("+e.getClass().getSimpleName()+"); local/API discovery remains active",true);}
     }
     private static Object call(Object obj,String name)throws ReflectiveOperationException{
         var m=obj.getClass().getMethod(name);if(!m.canAccess(obj)&&!m.trySetAccessible())throw new IllegalAccessException(name);return m.invoke(obj);
@@ -92,8 +98,8 @@ final class OrionRender implements AutoCloseable,Listener {
                 for(var entry:byName.entrySet())if(entry.getKey().endsWith(".json")&&files.size<8*1024*1024)copyVirtual(files,entry.getKey(),entry.getValue());
                 for(String name:files.referencedTextures()){if(files.size>=8*1024*1024)break;Object entry=byName.get(name);if(entry!=null)copyVirtual(files,name,entry);}
             }
-            if(!files.data.isEmpty())generated.put("Oraxen",Map.copyOf(files.data));
-        }catch(ReflectiveOperationException|IOException|RuntimeException ignored){}
+            if(!files.data.isEmpty()){generated.put("Oraxen",Map.copyOf(files.data));stateLog("Oraxen assets","Captured "+files.data.size()+" font/texture files",false);}else stateLog("Oraxen assets","Generation event contained no readable font assets; trying FontManager and local files",true);
+        }catch(ReflectiveOperationException|IOException|RuntimeException e){stateLog("Oraxen assets","Capture unavailable ("+e.getClass().getSimpleName()+")",true);}
     }
     private void copyVirtual(RenderAssets.Bytes files,String name,Object entry)throws ReflectiveOperationException,IOException{
         Object stream=call(entry,"getInputStream");if(!(stream instanceof InputStream in))return;
@@ -125,8 +131,8 @@ final class OrionRender implements AutoCloseable,Listener {
                 Object data=call(t,"data");var out=new ByteArrayOutputStream();OutputStream bounded=new OutputStream(){public void write(int v)throws IOException{if(out.size()>=RenderAssets.FILE_MAX)throw new IOException("asset limit");out.write(v);}public void write(byte[] b,int o,int n)throws IOException{if(n>RenderAssets.FILE_MAX-out.size())throw new IOException("asset limit");out.write(b,o,n);}};
                 try{var method=data.getClass().getMethod("write",OutputStream.class);if(!method.canAccess(data)&&!method.trySetAccessible())continue;method.invoke(data,bounded);files.put(name,out.toByteArray());}catch(ReflectiveOperationException ignored){}
             }
-            if(!files.data.isEmpty())generated.put("Nexo",Map.copyOf(files.data));
-        }catch(ReflectiveOperationException|RuntimeException ignored){}
+            if(!files.data.isEmpty()){generated.put("Nexo",Map.copyOf(files.data));stateLog("Nexo assets","Captured "+files.data.size()+" font/texture files",false);}else stateLog("Nexo assets","No readable generated fonts",true);
+        }catch(ReflectiveOperationException|RuntimeException e){stateLog("Nexo assets","Capture unavailable ("+e.getClass().getSimpleName()+")",true);}
     }
     /** Read already registered glyph metadata on the server thread, even if the generation event was missed. */
     private void captureOraxen(){
@@ -159,7 +165,7 @@ final class OrionRender implements AutoCloseable,Listener {
             for(var e:fonts.entrySet()){String[] key=e.getKey().split(":",2);JsonObject j=new JsonObject();j.add("providers",e.getValue());bytes.put("assets/"+key[0]+"/font/"+key[1]+".json",j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             registeredGlyphs=Math.min(n,4096);oraxenState=bytes.data.isEmpty()?"NO_FONT_DEFINITIONS":"FONT_API_CONNECTED";
             Map<String,byte[]> old=generated.put("OraxenAPI",Map.copyOf(bytes.data));if(old==null||!old.keySet().equals(bytes.data.keySet())||bytes.data.entrySet().stream().anyMatch(e->!Arrays.equals(e.getValue(),old.get(e.getKey()))))dirty=true;
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){oraxenState="FONT_API_UNAVAILABLE";}
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){oraxenState="FONT_API_UNAVAILABLE";}finally{stateLog("Oraxen font API",oraxenState+" · "+registeredGlyphs+" registered glyphs",!oraxenState.equals("FONT_API_CONNECTED"));}
     }
     private Path oraxenExport(){
         if(oraxenSettings==null||!Files.isRegularFile(oraxenSettings,LinkOption.NOFOLLOW_LINKS))return null;
@@ -170,7 +176,7 @@ final class OrionRender implements AutoCloseable,Listener {
     }
     private void startVanilla(){
         if(!vanillaStarted.compareAndSet(false,true)||closed)return;
-        try{vanillaWorker.execute(()->{try{vanillaState="LOADING";vanillaPack=new VanillaFonts(plugin.getDataFolder().toPath().resolve("render-cache"),version).load();vanillaState="READY";dirty=true;result=null;}catch(Exception|LinkageError e){vanillaState="UNAVAILABLE";}finally{vanillaWorker.shutdown();}});}catch(RejectedExecutionException ignored){}
+        try{vanillaWorker.execute(()->{try{vanillaState="LOADING";vanillaPack=new VanillaFonts(plugin.getDataFolder().toPath().resolve("render-cache"),version).load();vanillaState="READY";dirty=true;result=null;stateLog("Vanilla fonts","Ready · Minecraft "+version,false);}catch(Exception|LinkageError e){vanillaState="UNAVAILABLE";stateLog("Vanilla fonts","Unavailable ("+e.getClass().getSimpleName()+"); using local/fallback fonts",true);}finally{vanillaWorker.shutdown();}});}catch(RejectedExecutionException ignored){}
     }
     private void refreshAssets(){
         startVanilla();long now=System.currentTimeMillis();if(!dirty&&now-lastScan<60000)return;
@@ -196,7 +202,8 @@ final class OrionRender implements AutoCloseable,Listener {
         for(Path root:directories)try{bytes.directory(root,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(Path zip:archives)try{bytes.zip(zip,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(String provider:List.of("OraxenAPI","Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null)files.forEach((name,data)->{if(needed.contains(name))bytes.put(name,data);});}
-        assets=RenderAssets.build(bytes.data);tints.clear();
+        assets=RenderAssets.build(bytes.data);tints.clear();tintPixels=0;
+        stateLog("Asset index",sources+" sources · "+assets.fonts+" fonts · "+assets.glyphs.size()+" glyphs · "+assets.skipped+" unsupported/skipped · "+errors+" read errors",errors>0);
         status="{\"state\":\"READY\",\"providers\":"+providers.size()+",\"sources\":"+sources+",\"glyphs\":"+assets.glyphs.size()+",\"fonts\":"+assets.fonts+",\"unsupported\":"+assets.skipped+",\"errors\":"+errors+"}";
     }
     String status(){return status.substring(0,status.length()-1)+",\"oraxen\":"+OrionBridge.quote(oraxenState)+",\"registeredGlyphs\":"+registeredGlyphs+",\"tabSource\":"+OrionBridge.quote(tabSource)+",\"vanillaFont\":"+OrionBridge.quote(vanillaState)+",\"missingGlyphs\":"+missingGlyphs+"}";}
@@ -205,8 +212,8 @@ final class OrionRender implements AutoCloseable,Listener {
         if(closed)return "{\"state\":\"UNAVAILABLE\"}";
         if(busy.compareAndSet(false,true)){
             try{plugin.main(()->{if(closed){busy.set(false);return;}try{
-                captureOraxen();Roster roster=plugin.renderRoster(title);tabSource=roster.source();
-                worker.execute(()->{try{refreshAssets();String json=render(roster);if(!closed&&!dirty)result=new Result(System.currentTimeMillis(),json);}catch(Exception|LinkageError e){result=new Result(System.currentTimeMillis(),"{\"state\":\"ERROR\"}");}finally{busy.set(false);}});
+                captureOraxen();Roster roster=plugin.renderRoster(title);tabSource=roster.source();stateLog("Tablist source",tabSource,tabSource.equals("ROSTER_FALLBACK"));
+                worker.execute(()->{try{refreshAssets();String json=render(roster);if(!closed&&!dirty)result=new Result(System.currentTimeMillis(),json);}catch(Exception|LinkageError e){stateLog("Render","Failed ("+e.getClass().getSimpleName()+")",true);result=new Result(System.currentTimeMillis(),"{\"state\":\"ERROR\"}");}finally{busy.set(false);}});
             }catch(RuntimeException e){busy.set(false);}});}catch(RuntimeException e){busy.set(false);}
         }
         return "{\"state\":\"PENDING\"}";
@@ -215,8 +222,27 @@ final class OrionRender implements AutoCloseable,Listener {
     private static void flatten(Component c,String font,int rgb,List<Span> out,int depth,int[] length){
         if(depth>16||out.size()>=64||length[0]>=160)return;
         if(c.font()!=null)font=c.font().asString();if(c.color()!=null)rgb=c.color().value();
-        if(c instanceof TextComponent t){String s=t.content().replaceAll("[\\p{Cntrl}&&[^\\n]]","");int max=Math.min(s.codePointCount(0,s.length()),160-length[0]);if(max>0){s=s.substring(0,s.offsetByCodePoints(0,max));out.add(new Span(s,font,rgb));length[0]+=max;}}
+        if(c instanceof TextComponent t){String s=t.content().replaceAll("[\\p{Cntrl}&&[^\\n]]","");int max=Math.min(s.codePointCount(0,s.length()),160-length[0]);if(max>0){s=s.substring(0,s.offsetByCodePoints(0,max));legacySpans(s,font,rgb,out);length[0]+=max;}}
         for(Component child:c.children())flatten(child,font,rgb,out,depth+1,length);
+    }
+    private static final int[] LEGACY_COLORS={0x000000,0x0000aa,0x00aa00,0x00aaaa,0xaa0000,0xaa00aa,0xffaa00,0xaaaaaa,0x555555,0x5555ff,0x55ff55,0x55ffff,0xff5555,0xff55ff,0xffff55,0xffffff};
+    /** Some TAB components contain literal legacy codes; consume them without losing the font key. */
+    static void legacySpans(String s,String font,int rgb,List<Span> out){
+        StringBuilder chunk=new StringBuilder();int current=rgb;
+        for(int i=0;i<s.length()&&out.size()<64;i++){
+            char ch=s.charAt(i);
+            if(ch!='§'||i+1==s.length()){if(ch!='§')chunk.append(ch);continue;}
+            char code=Character.toLowerCase(s.charAt(i+1));int digit=Character.digit(code,16);
+            if(digit<0&&"klmnorx".indexOf(code)<0)continue;
+            if(!chunk.isEmpty()){out.add(new Span(chunk.toString(),font,current));chunk.setLength(0);}
+            i++;
+            if(digit>=0)current=LEGACY_COLORS[digit];else if(code=='r')current=0xffffff;
+            else if(code=='x'&&i+12<s.length()){
+                int value=0;boolean valid=true;for(int j=1;j<=12;j+=2){int d=Character.digit(s.charAt(i+j+1),16);if(s.charAt(i+j)!='§'||d<0){valid=false;break;}value=value*16+d;}
+                if(valid){current=value;i+=12;}
+            }
+        }
+        if(!chunk.isEmpty()&&out.size()<64)out.add(new Span(chunk.toString(),font,current));
     }
     static List<List<Span>> lines(Component c){
         var out=new ArrayList<List<Span>>();var line=new ArrayList<Span>();for(Span s:spans(c)){String[] split=s.text().split("\n",-1);for(int i=0;i<split.length;i++){if(i>0){out.add(List.copyOf(line));line.clear();if(out.size()>=12)return List.copyOf(out);}if(!split[i].isEmpty())line.add(new Span(split[i],s.font(),s.rgb()));}}
@@ -233,14 +259,57 @@ final class OrionRender implements AutoCloseable,Listener {
             heads.put(id,face);while(heads.size()>256)heads.remove(heads.keySet().iterator().next());return face;
         }catch(Exception e){skinFailures.put(id,System.currentTimeMillis()+60000);while(skinFailures.size()>256)skinFailures.remove(skinFailures.keySet().iterator().next());return null;}
     }
+    private BufferedImage defaultHead;
+    private long defaultRetry;
+    private BufferedImage fallbackHead(long deadline){
+        if(defaultHead==null&&System.currentTimeMillis()>=defaultRetry&&System.nanoTime()<deadline){
+            defaultRetry=System.currentTimeMillis()+60000;
+            try{var c=(HttpURLConnection)URI.create("https://mc-heads.net/avatar/MHF_Steve/8").toURL().openConnection();c.setConnectTimeout(350);c.setReadTimeout(350);c.setInstanceFollowRedirects(false);
+                try{if(c.getResponseCode()==200)try(InputStream in=c.getInputStream()){var image=RenderAssets.png(in.readNBytes(65537),128);if(image!=null&&image.getWidth()==image.getHeight())defaultHead=image;}}finally{c.disconnect();}
+            }catch(IOException|RuntimeException ignored){}
+        }
+        return defaultHead!=null?defaultHead:LOCAL_DEFAULT;
+    }
+    private static final BufferedImage LOCAL_DEFAULT=localDefault();
+    private static BufferedImage localDefault(){
+        // Deterministic offline fallback; no user-name lookups or claims about identity.
+        String[] rows={"hhhhhhhh","hhhhhhhh","hhsssshh","ssssssss","swwsswws","swbssbws","sssmmsss","ssmmmmss"};
+        var image=new BufferedImage(8,8,BufferedImage.TYPE_INT_ARGB);
+        for(int y=0;y<8;y++)for(int x=0;x<8;x++)image.setRGB(x,y,0xff000000|switch(rows[y].charAt(x)){case 'h'->0x65432d;case 'w'->0xffffff;case 'b'->0x54568e;case 'm'->0x84533e;default->0xb78e6a;});
+        return image;
+    }
     private static final int ROW=18,SCALE=2;
+    record Bounds(int left,int right,int top,int bottom){int width(){return right-left;}int height(){return bottom-top;}}
+    static Bounds bounds(RenderAssets assets,FontMetrics fm,List<Span> spans){
+        int pen=0,left=0,right=0,top=-14,bottom=4;
+        for(Span s:spans)for(int cp:s.text().codePoints().toArray()){
+            if(pen>=1500)break;var glyph=assets.glyph(s.font(),cp);
+            if(glyph!=null){
+                if(glyph.image()!=null){left=Math.min(left,pen);right=Math.max(right,pen+glyph.width()*SCALE+SCALE);top=Math.min(top,-glyph.ascent()*SCALE);bottom=Math.max(bottom,(glyph.height()-glyph.ascent())*SCALE+SCALE);}
+                pen=Math.max(-1500,Math.min(1500,pen+glyph.advance()*SCALE));
+            }else if(Character.getType(cp)!=Character.PRIVATE_USE&&!Character.isISOControl(cp)&&fm.getFont().canDisplay(cp)){
+                left=Math.min(left,pen);pen+=fm.stringWidth(new String(Character.toChars(cp)));right=Math.max(right,pen+1);
+            }
+        }
+        return new Bounds(left,Math.max(right,pen),top,bottom);
+    }
+    record Section(int top,int bottom,int width){int height(){return bottom-top;}}
+    static Section sectionBounds(RenderAssets assets,FontMetrics fm,List<List<Span>> lines){
+        if(lines.isEmpty())return new Section(0,0,0);int top=0,bottom=lines.size()*ROW,width=0;
+        for(int i=0;i<lines.size();i++){var b=bounds(assets,fm,lines.get(i));int baseline=i*ROW+14;top=Math.min(top,baseline+b.top());bottom=Math.max(bottom,baseline+b.bottom());width=Math.max(width,b.width());}
+        return new Section(top,bottom,width);
+    }
+    private int drawSection(Graphics2D g,List<List<Span>> lines,Section section,int y,int width){
+        for(int i=0;i<lines.size();i++){var line=lines.get(i);var b=bounds(assets,g.getFontMetrics(),line);int x=(width-b.width())/2-b.left();text(g,line,x,y-section.top()+i*ROW+14,true,1500);}
+        return y+section.height();
+    }
     private RenderAssets.Glyph glyph(Span s,int cp){return assets.glyph(s.font(),cp);}
     private BufferedImage tinted(RenderAssets.Glyph glyph,int rgb){
         Tint key=new Tint(glyph,rgb);BufferedImage old=tints.get(key);if(old!=null)return old;
         int w=glyph.width()*SCALE,h=glyph.height()*SCALE;BufferedImage img=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);Graphics2D g=img.createGraphics();g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);g.drawImage(glyph.image(),0,0,w,h,null);g.dispose();
         int[] colors=img.getRGB(0,0,w,h,null,0,w);int rr=(rgb>>16)&255,gg=(rgb>>8)&255,bb=rgb&255;
         if(rgb!=0xffffff){for(int i=0;i<colors.length;i++){int c=colors[i];colors[i]=(c&0xff000000)|((((c>>16)&255)*rr/255)<<16)|((((c>>8)&255)*gg/255)<<8)|((c&255)*bb/255);}img.setRGB(0,0,w,h,colors,0,w);}
-        tints.put(key,img);while(tints.size()>128)tints.remove(tints.keySet().iterator().next());return img;
+        int pixels=w*h;if(pixels<=524288){while(!tints.isEmpty()&&(tints.size()>=128||tintPixels+pixels>524288)){BufferedImage removed=tints.remove(tints.keySet().iterator().next());tintPixels-=removed.getWidth()*removed.getHeight();}tints.put(key,img);tintPixels+=pixels;}return img;
     }
     private int text(Graphics2D g,List<Span> spans,int x,int baseline,boolean draw,int max){
         int origin=x;
@@ -250,7 +319,7 @@ final class OrionRender implements AutoCloseable,Listener {
             if(glyph!=null){
                 if(draw&&glyph.image()!=null){int y=baseline-glyph.ascent()*SCALE;
                     g.drawImage(tinted(glyph,(s.rgb()&0xfcfcfc)>>2),x+SCALE,y+SCALE,null);g.drawImage(tinted(glyph,s.rgb()),x,y,null);}
-                x=Math.max(origin,x+glyph.advance()*SCALE);continue;
+                x=Math.max(origin-1500,Math.min(origin+1500,x+glyph.advance()*SCALE));continue;
             }
             // Private-use glyphs without a known provider are not printable text.
             if(Character.getType(cp)==Character.PRIVATE_USE||Character.isISOControl(cp))continue;
@@ -261,29 +330,37 @@ final class OrionRender implements AutoCloseable,Listener {
         return Math.min(max,Math.max(0,x-origin));
     }
     private String render(Roster roster)throws IOException{
-        missingGlyphs=0;var missing=new HashSet<Integer>();for(Person p:roster.players())for(Span s:p.spans())s.text().codePoints().filter(cp->Character.getType(cp)==Character.PRIVATE_USE&&assets.glyph(s.font(),cp)==null).forEach(missing::add);missingGlyphs=missing.size();
+        var missing=new HashSet<Integer>();var all=new ArrayList<List<Span>>();
+        for(Person p:roster.players())all.add(p.spans());all.addAll(roster.header());all.addAll(roster.footer());
+        for(var line:all)for(Span s:line)s.text().codePoints().filter(cp->Character.getType(cp)==Character.PRIVATE_USE&&assets.glyph(s.font(),cp)==null).forEach(missing::add);
+        missingGlyphs=missing.size();long now=System.currentTimeMillis();if(missingGlyphs>0&&now-lastMissingWarning>=60000){lastMissingWarning=now;plugin.getLogger().warning("[OrionRender] "+missingGlyphs+" unresolved private-use glyphs across header, roster and footer; check local font assets.");}
         int n=Math.min(80,roster.players().size()),cols=Math.max(1,(n+19)/20),rows=Math.max(1,(n+cols-1)/cols);
         List<List<Span>> header=roster.header(),footer=roster.footer();
         if(!roster.source().startsWith("TAB")&&header.isEmpty())header=List.of(List.of(new Span(roster.title(),RenderAssets.DEFAULT,0xffffff)),List.of(new Span(roster.count()+" / "+roster.max()+" online",RenderAssets.DEFAULT,0xaaaaaa)));
         BufferedImage measure=new BufferedImage(1,1,BufferedImage.TYPE_INT_ARGB);Graphics2D mg=measure.createGraphics();Font font=new Font(Font.MONOSPACED,Font.PLAIN,16);mg.setFont(font);
-        int cell=88;for(Person p:roster.players())cell=Math.max(cell,22+text(mg,p.spans(),0,0,false,330)+22);cell=Math.min(cell,390);
-        int body=cols*(cell+2)-2,wide=body;
-        for(var line:header)wide=Math.max(wide,text(mg,line,0,0,false,1500));for(var line:footer)wide=Math.max(wide,text(mg,line,0,0,false,1500));mg.dispose();
-        int w=Math.min(1598,wide+8),h=4+(header.size()+footer.size()+rows)*ROW+(header.isEmpty()?0:2)+(footer.isEmpty()?0:2);
+        int cell=88,row=ROW,above=14,below=4;
+        for(Person p:roster.players()){var b=bounds(assets,mg.getFontMetrics(),p.spans());cell=Math.max(cell,44+Math.min(330,b.width()));above=Math.max(above,Math.min(40,-b.top()));below=Math.max(below,Math.min(24,b.bottom()));}
+        row=Math.max(ROW,above+below);cell=Math.min(cell,390);
+        int body=cols*(cell+2)-2;var headBounds=sectionBounds(assets,mg.getFontMetrics(),header);var footBounds=sectionBounds(assets,mg.getFontMetrics(),footer);mg.dispose();
+        int w=Math.min(1598,Math.max(body,Math.max(headBounds.width(),footBounds.width()))+8);
+        int h=4+headBounds.height()+footBounds.height()+rows*row+(header.isEmpty()?0:2)+(footer.isEmpty()?0:2);
+        if(h>2600||(long)w*h>4_200_000)return "{\"state\":\"ERROR\",\"reason\":\"layout limit\"}";
         BufferedImage image=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);Graphics2D g=image.createGraphics();g.setFont(font);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-        int y=2;g.setColor(new Color(0,0,0,160));g.fillRect(0,0,w,h);
-        for(var line:header){int x=Math.max(2,(w-text(g,line,0,0,false,w-4))/2);text(g,line,x,y+15,true,w-x-2);y+=ROW;}if(!header.isEmpty())y+=2;
+        int y=2;g.setColor(new Color(128,128,128,40));g.fillRect(0,0,w,h);
+        y=drawSection(g,header,headBounds,y,w);if(!header.isEmpty())y+=2;
         int left=Math.max(2,(w-body)/2);long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(1200);
-        for(int i=0;i<n;i++){Person p=roster.players().get(i);int x=left+(i/rows)*(cell+2),yy=y+(i%rows)*ROW;
-            g.setColor(new Color(255,255,255,42));g.fillRect(x,yy,cell,ROW-2);
-            boolean real=!p.name().isEmpty();if(real){BufferedImage face=head(p.texture(),deadline);if(face!=null)g.drawImage(face,x,yy,16,16,null);}
-            Shape clip=g.getClip();g.clipRect(x,yy,cell-22,ROW-2);text(g,p.spans(),x+(real?18:2),yy+14,true,cell-24);g.setClip(clip);
-            if(p.ping()>=0){int bars=p.ping()<150?5:p.ping()<300?4:p.ping()<600?3:p.ping()<1000?2:1;for(int k=0;k<5;k++){g.setColor(k<bars?new Color(120,205,90):new Color(90,90,90));g.fillRect(x+cell-20+k*4,yy+14-(k+1)*2,3,(k+1)*2);}}
+        for(int i=0;i<n;i++){Person p=roster.players().get(i);int x=left+(i/rows)*(cell+2),yy=y+(i%rows)*row;
+            g.setColor(new Color(150,150,150,58));g.fillRect(x,yy,cell,row-2);
+            boolean real=!p.name().isEmpty();if(real){BufferedImage face=head(p.texture(),deadline);if(face==null)face=fallbackHead(deadline);g.drawImage(face,x,yy+(row-16)/2,16,16,null);}
+            Shape clip=g.getClip();g.clipRect(x,yy,cell-22,row-2);var b=bounds(assets,g.getFontMetrics(),p.spans());text(g,p.spans(),x+(real?18:2)-b.left(),yy+above,true,cell-24);g.setClip(clip);
+            if(p.ping()>=0){int bars=p.ping()<150?5:p.ping()<300?4:p.ping()<600?3:p.ping()<1000?2:1;for(int k=0;k<5;k++){g.setColor(k<bars?new Color(120,205,90):new Color(90,90,90));g.fillRect(x+cell-20+k*4,yy+(row-16)/2+14-(k+1)*2,3,(k+1)*2);}}
         }
-        if(n==0){g.setColor(Color.WHITE);g.drawString("No players online",4,y+14);}y+=rows*ROW;if(!footer.isEmpty())y+=2;
-        for(var line:footer){int x=Math.max(2,(w-text(g,line,0,0,false,w-4))/2);text(g,line,x,y+15,true,w-x-2);y+=ROW;}
-        g.dispose();ByteArrayOutputStream out=new ByteArrayOutputStream();ImageIO.write(image,"PNG",out);if(out.size()>600000)return "{\"state\":\"ERROR\",\"reason\":\"image limit\"}";
+        if(n==0){g.setColor(Color.WHITE);g.drawString("No players online",4,y+14);}y+=rows*row;if(!footer.isEmpty())y+=2;
+        drawSection(g,footer,footBounds,y,w);
+        g.dispose();
+        if(h>1000||(long)w*h>1500000){double scale=Math.min(1000.0/h,Math.sqrt(1500000.0/((long)w*h)));var scaled=new BufferedImage(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),BufferedImage.TYPE_INT_ARGB);Graphics2D sg=scaled.createGraphics();sg.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);sg.drawImage(image,0,0,scaled.getWidth(),scaled.getHeight(),null);sg.dispose();image=scaled;}
+        ByteArrayOutputStream out=new ByteArrayOutputStream();ImageIO.write(image,"PNG",out);if(out.size()>600000)return "{\"state\":\"ERROR\",\"reason\":\"image limit\"}";
         return "{\"state\":\"READY\",\"count\":"+roster.count()+",\"glyphs\":"+assets.glyphs.size()+",\"source\":"+OrionBridge.quote(roster.source())+",\"png\":\""+Base64.getEncoder().encodeToString(out.toByteArray())+"\"}";
     }
     @Override public void close(){closed=true;HandlerList.unregisterAll(this);worker.shutdownNow();vanillaWorker.shutdownNow();generated.clear();result=null;}

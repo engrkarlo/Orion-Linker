@@ -95,7 +95,7 @@ final class RenderAssets {
                     try{
                         JsonObject p=provider.getAsJsonObject();String type=p.get("type").getAsString().replace("minecraft:","");
                         if(type.equals("space")){
-                            for(var e:p.getAsJsonObject("advances").entrySet()){if(result.size()>=8192)break;int[] c=e.getKey().codePoints().toArray();if(c.length==1)result.putIfAbsent(new GlyphKey(key,c[0]),new Glyph(null,0,0,0,Math.max(-64,Math.min(64,e.getValue().getAsInt()))));}
+                            for(var e:p.getAsJsonObject("advances").entrySet()){if(result.size()>=8192)break;int[] c=e.getKey().codePoints().toArray();if(c.length==1)result.putIfAbsent(new GlyphKey(key,c[0]),new Glyph(null,0,0,0,Math.max(-1024,Math.min(1024,e.getValue().getAsInt()))));}
                             continue;
                         }
                         if(type.equals("reference")){String ref=p.get("id").getAsString();var refs=references.computeIfAbsent(key,k->new ArrayList<>());if(refs.size()<16)refs.add(ref.contains(":")?ref:"minecraft:"+ref);continue;}
@@ -103,7 +103,7 @@ final class RenderAssets {
                         String file=texture(p.get("file").getAsString());BufferedImage image=images.get(file);
                         if(image==null){image=png(bytes.get(file),1024);if(image==null||pixels+(long)image.getWidth()*image.getHeight()>4_194_304){skipped++;continue;}pixels+=image.getWidth()*image.getHeight();images.put(file,image);}
                         int h=p.has("height")?p.get("height").getAsInt():8,ascent=p.has("ascent")?p.get("ascent").getAsInt():7;
-                        JsonArray rows=p.getAsJsonArray("chars");if(rows==null||rows.isEmpty()||h<1||h>32||ascent<-32||ascent>32)continue;
+                        JsonArray rows=p.getAsJsonArray("chars");if(rows==null||rows.isEmpty()||h<1||h>256||ascent<-256||ascent>256){skipped++;continue;}
                         int cols=rows.get(0).getAsString().codePointCount(0,rows.get(0).getAsString().length());
                         if(cols<1||rows.size()>128||(long)cols*rows.size()>8192||image.getWidth()%cols!=0||image.getHeight()%rows.size()!=0)continue;
                         int w=image.getWidth()/cols,ch=image.getHeight()/rows.size();
@@ -111,7 +111,7 @@ final class RenderAssets {
                             for(int x=0;x<cols&&result.size()<8192;x++){if(cps[x]==0)continue;GlyphKey gk=new GlyphKey(key,cps[x]);if(result.containsKey(gk))continue;
                                 BufferedImage cell=image.getSubimage(x*w,y*ch,w,ch);int edge=w-1;while(edge>=0){boolean ink=false;for(int yy=0;yy<ch;yy++)if((cell.getRGB(edge,yy)>>>24)!=0){ink=true;break;}if(ink)break;edge--;}
                                 int advance=Math.max(1,Math.round((edge+1)*(float)h/ch)+1),width=Math.max(1,Math.round(w*(float)h/ch));
-                                if(width<=128)result.put(gk,new Glyph(cell,width,h,ascent,advance));
+                                if(width<=768&&(long)width*h<=196608)result.put(gk,new Glyph(cell,width,h,ascent,advance));else skipped++;
                             }
                         }
                     }catch(RuntimeException|IOException ignored){skipped++;}

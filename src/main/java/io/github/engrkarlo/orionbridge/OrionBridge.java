@@ -319,6 +319,11 @@ public final class OrionBridge extends JavaPlugin {
         integration("WorldEdit",worldEditGuard!=null?"WE-compatible hook active":"no edit hook");
         integration("FastAsyncWorldEdit",worldEditGuard!=null?"WE-compatible hook registered":"no edit hook");
         integration("CoreProtect",recovery!=null?"recovery active":"recovery inactive");
+        field("renderer",render!=null?"ACTIVE · on-demand PNG · bounded workers":"INACTIVE",render!=null?ChatColor.GREEN:ChatColor.DARK_GRAY);
+        integration("TAB",render!=null?"live tablist adapter · evaluated on request":"renderer inactive");
+        integration("Oraxen",render==null?"renderer inactive":render.hookSummary("Oraxen"));
+        integration("Nexo",render==null?"renderer inactive":render.hookSummary("Nexo"));
+        integration("ItemsAdder",render==null?"renderer inactive":render.hookSummary("ItemsAdder")+" · private export");
         if(cfg!=null&&cfg.getBoolean("guard.enabled")&&cfg.getBoolean("guard.enforce-worldedit",true)&&(installed("WorldEdit")||installed("FastAsyncWorldEdit"))&&worldEditGuard==null){
             field("edit-protection","UNAVAILABLE · supported edit commands denied if Guard initialized",ChatColor.YELLOW);degraded=true;
         }
