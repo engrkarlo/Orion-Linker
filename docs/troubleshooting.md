@@ -61,3 +61,19 @@ The five-section startup summary separates runtime, transport/privacy, local ser
 If v15 migration reports a conflict, preserve the original and existing category file. Compare their values, move the conflicting category aside only after backing it up, and restart to migrate the original root. Reapply any intended changes to the new file afterwards. For a missing v15 category, restore the file from backup; do not reset signing keys or downgrade the version by hand. Console `ob verification-off` can temporarily release the configuration-error join restriction.
 
 If /ob reload reports busy, retry when the current signed work finishes. If the previous runtime was restored, fix the edited YAML before retrying; the plugin does not silently rewrite your changes. A failed rollback restricts joins and requires console recovery; restore a known-good configuration first. Cosmetic changes do not restart services. New JARs still require a server restart.
+
+## Setup and transport
+
+- Expired code: run `ob setup` again. Cancel an old pending Discord request if necessary.
+- Pending setup is not active: confirm the displayed requester locally, approve, then click Check setup. If the plugin reports busy, run `ob reload` once idle.
+- HTTP works but WebSocket does not: check proxy Upgrade handling and idle timeouts. The bot can use authenticated HTTPS without an additional allocation. Use `transport: HTTP` if the new listener itself cannot start.
+- Wrong credentials: do not delete keys or existing identities. Restore matching backups or use the legacy private credential recovery instructions.
+
+- Pairing after restart: reopen `/orionbridge setup` and select the same server. Use the original code if the request receipt was lost. An expired code requires a new request. Never reset the internal credentials file to retry.
+- Offline Java cannot link: check AuthMe is installed and the player has authenticated. With automatic realm assignment enabled, a scoped offline server obtains its own realm; retain any previous custom realm. Floodgate must provide authenticated Bedrock account data; a prefix does not prove identity.
+
+### AuthMe login and self-service unlinking
+
+Verification and Guard allow only commands resolved to the enabled AuthMe plugin. If registration/login is cancelled, try the namespaced command and look for the rate-limited ownership diagnostic in console. Never send passwords in logs. AuthMe still controls its own authentication policy. Mandatory verification dialogs wait for the authenticated identity.
+
+Self-unlinking in the matching OrionBot removes central identity, then signed restriction or lease expiry removes Minecraft access. The bounded role cleanup worker retries Discord revocation. Manually assigned groups and roles remain. Required mode restricts gameplay again; optional mode does not freeze ordinary gameplay. Relink after pending cleanup and the configured cooldown finish.

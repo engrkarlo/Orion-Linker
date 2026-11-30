@@ -5,6 +5,9 @@
 # Use /ob reload after changes.
 roles:
   enabled: false
+  # Paired Discord administrators configure mappings directly. Set false to
+  # retain the legacy local allowlists only. Actual synchronization is enabled in Discord.
+  discord-managed: true
   # Read previously linked offline ranks where a canonical identity is supported.
   # Unknown results do not automatically remove an existing managed Discord role.
   offline-reconciliation: true
@@ -17,3 +20,10 @@ roles:
   # Exact safe permission nodes allowed in those groups. No wildcard permissions.
   # Empty means groups containing positive permissions may be refused.
   allowed-permissions: []
+
+  # Explicit console-managed opt-in. Include each group and its inherited groups
+  # in allowed-groups; enumerate positive permissions exactly. No wildcards, OP,
+  # permission administration, command execution or OrionBridge control grants.
+  # Discord approval additionally pins the current group graph digest.
+  privileged-groups: []
+  privileged-permissions: []

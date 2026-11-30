@@ -20,6 +20,8 @@ jobs:
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.AuditSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.SanctionSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.VerificationSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.VerificationBatchSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.LocalCodeSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.GuardBudgetSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.GuardContainmentSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.DurableLockdownSmoke
@@ -30,13 +32,23 @@ jobs:
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.GuardCommandsSmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.ReplayExpirySmoke
       - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.ReloadSafetySmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.AuthMeRealmSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.LinkCodeSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.ShortLinkSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.SetupRequestSmoke
       - run: mvn -B dependency:build-classpath -Dmdep.outputFile=target/test-classpath
+      - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.AuthCommandsSmoke
+      - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.SetupHttpSmoke
+      - run: java -cp target/classes:target/test-classes io.github.engrkarlo.orionbridge.BridgeWireSmoke
+      - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.SocketTransportSmoke
+      - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.SetupConfigSmoke
       - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.ConfigMigrationSmoke
       - run: java -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.CategoryConfigSmoke
+      - run: java -Djava.awt.headless=true -cp "target/classes:target/test-classes:$(cat target/test-classpath)" io.github.engrkarlo.orionbridge.RenderAssetsSmoke
       - uses: actions/upload-artifact@v4
         with:
           name: OrionBridge-Paper-26.3
-          path: target/OrionBridge-*.jar
+          path: target/OrionBridge-2.0.0-alpha.20.jar
           if-no-files-found: error
   bot:
     runs-on: ubuntu-latest

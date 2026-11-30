@@ -15,22 +15,128 @@ import java.time.Instant;
 final class LuckPermsRoles implements AutoCloseable {
     private final LuckPerms api=LuckPermsProvider.get();
     private final OrionBridge plugin;
-    private final Set<String> groups,permissions;
-    private final boolean offlineReconciliation,observedOffline;
+    private final Set<String> groups,permissions,privilegedGroups,privilegedPermissions;
+    private final Set<UUID> dirty=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicBoolean allDirty=new java.util.concurrent.atomic.AtomicBoolean();
+    private final net.luckperms.api.event.EventSubscription<net.luckperms.api.event.user.UserDataRecalculateEvent> rankSubscription;
+    private final net.luckperms.api.event.EventSubscription<net.luckperms.api.event.node.NodeMutateEvent> groupSubscription;
+    private final org.bukkit.scheduler.BukkitTask rankTask;
+    private final Map<UUID,Map<String,String>> authorizedTokens=new HashMap<>();
+    private volatile String privilegedJson="{}";
+    private long nextGraphRefresh;
+    private final boolean offlineReconciliation,observedOffline,discordManaged;
+    private volatile String managedJson="{}";
     private final String authmeRealm;
     private final java.util.concurrent.Semaphore rankSlots=new java.util.concurrent.Semaphore(4),providerSlots=new java.util.concurrent.Semaphore(4);
     private final Map<UUID,Map<String,InheritanceNode>> owned=new HashMap<>();
     LuckPermsRoles(OrionBridge plugin,YamlConfiguration cfg){
         this.plugin=plugin;
+        discordManaged=cfg.getBoolean("roles.discord-managed",true);
         offlineReconciliation=cfg.getBoolean("roles.offline-reconciliation",true);
         observedOffline=cfg.getBoolean("roles.offline-observed-identities",false);
         authmeRealm=cfg.getString("verification.authme-realm","");
         groups=Set.copyOf(cfg.getStringList("roles.allowed-groups"));
         permissions=Set.copyOf(cfg.getStringList("roles.allowed-permissions"));
+        privilegedGroups=Set.copyOf(cfg.getStringList("roles.privileged-groups"));
+        privilegedPermissions=Set.copyOf(cfg.getStringList("roles.privileged-permissions"));
+        rankSubscription=api.getEventBus().subscribe(plugin,net.luckperms.api.event.user.UserDataRecalculateEvent.class,event->{if(dirty.size()<4096)dirty.add(event.getUser().getUniqueId());else allDirty.set(true);});
+        groupSubscription=api.getEventBus().subscribe(plugin,net.luckperms.api.event.node.NodeMutateEvent.class,event->{if(event.getTarget() instanceof Group)allDirty.set(true);});
+        refreshPrivilegedJson();
+        rankTask=plugin.getServer().getScheduler().runTaskTimer(plugin,this::flushRankEvents,2L,2L);
+    }
+    /** Event handlers only queue identities. All Bukkit calls and owned mutations remain on the main thread. */
+    private void flushRankEvents(){
+        var gate=plugin.verification();if(gate==null)return;
+        boolean all=allDirty.getAndSet(false);
+        long now=System.currentTimeMillis();if(all||now>=nextGraphRefresh){String before=privilegedJson,managedBefore=managedJson;refreshPrivilegedJson();nextGraphRefresh=now+5000;if(!before.equals(privilegedJson)||!managedBefore.equals(managedJson)){all=true;gate.invalidateRankPolicy();}}
+        if(all)gate.invalidateRankPolicy();
+        int budget=128;
+        if(all)for(Player p:plugin.getServer().getOnlinePlayers())dirty.add(p.getUniqueId());
+        for(UUID id:List.copyOf(dirty)){
+            if(budget--<=0)break;if(!dirty.remove(id))continue;
+            Player p=plugin.getServer().getPlayer(id);if(p==null||!p.isOnline())continue;
+            var tokens=authorizedTokens.get(id);
+            if(tokens!=null){var nodes=owned.get(id);if(nodes!=null){
+                User user=api.getUserManager().getUser(id);
+                if(user!=null)for(var it=nodes.entrySet().iterator();it.hasNext();){var e=it.next();String token=tokens.get(e.getKey());
+                    if(token==null||!allowedToken(token)){user.transientData().remove(e.getValue());it.remove();}
+                }
+                if(nodes.isEmpty()){owned.remove(id);authorizedTokens.remove(id);}
+            }}
+            gate.rankChanged(id);
+        }
+    }
+    /** Local config grants permission to propose a group; its exact graph digest is
+     * also bound to the Discord approval and to every signed lease. */
+    String privilegedDigest(String name){return graphDigest(name,false);}
+    private String graphDigest(String name,boolean remote){
+        if(remote?!discordManaged:!privilegedGroups.contains(name)||!groups.contains(name))return null;
+        if(!name.matches("[a-z0-9_-]{1,40}"))return null;
+        var rows=new TreeSet<String>();
+        if(!privilegedGraph(name,new HashSet<>(),rows,0,remote))return null;
+        try{return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(String.join("\n",rows).getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+        catch(java.security.GeneralSecurityException e){throw new IllegalStateException(e);}
+    }
+    private boolean privilegedGraph(String name,Set<String> seen,Set<String> rows,int depth,boolean remote){
+        if(depth>12||!remote&&!groups.contains(name)||!seen.add(name)||rows.size()>2000)return false;
+        Group group=api.getGroupManager().getGroup(name);if(group==null)return false;
+        try{
+            for(Node node:group.getNodes()){
+                if(node.hasExpired())continue;
+                // Privileged grants are intentionally limited to stable, global graph nodes.
+                if(!node.getContexts().isEmpty()||node.getExpiry()!=null)return false;
+                String key=node.getKey().toLowerCase(Locale.ROOT);
+                rows.add(name+"|"+key+"|"+node.getValue());
+                if(!node.getValue())continue;
+                if(node instanceof InheritanceNode i){if(!privilegedGraph(i.getGroupName(),seen,rows,depth+1,remote))return false;continue;}
+                if(key.startsWith("prefix.")||key.startsWith("suffix.")||key.startsWith("meta.")||key.startsWith("weight."))continue;
+                // Never delegate permission administration, OP, arbitrary command execution or bridge control.
+                if(key.contains("*")||key.startsWith("luckperms.")||key.startsWith("orionbridge.")||key.startsWith("bukkit.command.op")||key.startsWith("minecraft.command.op")||key.startsWith("minecraft.command.execute")||key.startsWith("minecraft.command.function")||key.startsWith("minecraft.command.schedule")||key.startsWith("bukkit.command.reload")||key.startsWith("minecraft.command.reload")||key.startsWith("minecraft.command.stop")||key.startsWith("bukkit.command.stop")||key.startsWith("minecraft.command.datapack")||key.startsWith("minecraft.command.debug")||key.startsWith("minecraft.command.transfer")||key.startsWith("minecraft.command.deop")||key.startsWith("bukkit.command.deop")||key.startsWith("essentials.sudo")||key.startsWith("essentials.op")||key.startsWith("essentials.eco")||!remote&&!(privilegedPermissions.contains(key)||permissions.contains(key)))return false;
+            }
+            return true;
+        }finally{seen.remove(name);}
+    }
+    String privilegedGroupsJson(){return privilegedJson;}
+    private void refreshPrivilegedJson(){
+        var rows=new ArrayList<String>();
+        privilegedGroups.stream().sorted().limit(20).forEach(name->{String digest=privilegedDigest(name);if(digest!=null)rows.add(OrionBridge.quote(name)+":"+OrionBridge.quote(digest));});
+        privilegedJson="{"+String.join(",",rows)+"}";
+        var managed=new ArrayList<String>();
+        if(discordManaged)api.getGroupManager().getLoadedGroups().stream().map(Group::getName).filter(n->n.matches("[a-z0-9_-]{1,40}")).sorted().limit(100).forEach(name->{String digest=graphDigest(name,true);if(digest!=null)managed.add(OrionBridge.quote(name)+":"+OrionBridge.quote(digest));});
+        managedJson="{"+String.join(",",managed)+"}";
+    }
+    boolean discordManaged(){return discordManaged;}
+    String managedGroupsJson(){return managedJson;}
+    static boolean validToken(String token){return token.matches("[a-z0-9_-]{1,40}|![a-z0-9_-]{1,40}:[a-f0-9]{64}");}
+    private static String groupName(String token){return token.startsWith("!")?token.substring(1,token.indexOf(':')):token;}
+    private boolean allowedToken(String token){
+        if(!validToken(token))return false;
+        String name=groupName(token);
+        if(token.startsWith("!")){String digest=graphDigest(name,true);if(digest!=null&&token.equals("!"+name+":"+digest))return true;digest=privilegedDigest(name);return digest!=null&&token.equals("!"+name+":"+digest);}
+        return !privilegedGroups.contains(name)&&safe(name,new HashSet<>(),0);
+    }
+    String availableGroups(){
+        return "["+api.getGroupManager().getLoadedGroups().stream().map(Group::getName)
+            .filter(n->n.matches("[a-z0-9_-]{1,40}")).sorted().limit(100).map(OrionBridge::quote).collect(java.util.stream.Collectors.joining(","))+"]";
     }
     String primary(UUID uuid){
         User user=api.getUserManager().getUser(uuid);
         return user==null?"":user.getPrimaryGroup();
+    }
+    /** Observe only persistent, positive, non-expired global direct memberships.
+     * Bridge-owned transient grants cannot feed back into Discord output roles. */
+    String directGroups(UUID uuid){
+        User user=api.getUserManager().getUser(uuid);return user==null?null:directGroups(user);
+    }
+    private String directGroups(User user){
+        var nodes=user.data().toCollection();
+        Set<String> denied=new HashSet<>();
+        for(var n:nodes)if(n instanceof InheritanceNode i&&!n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty())denied.add(i.getGroupName());
+        var names=nodes.stream()
+            .filter(n->n instanceof InheritanceNode i&&n.getValue()&&!n.hasExpired()&&n.getContexts().isEmpty()&&!denied.contains(i.getGroupName()))
+            .map(n->((InheritanceNode)n).getGroupName()).filter(n->n.matches("[a-z0-9_-]{1,40}")).distinct().sorted().limit(101).toList();
+        if(names.size()>100)return null; // unknown, never a truncated removal decision
+        return "["+names.stream().map(OrionBridge::quote).collect(java.util.stream.Collectors.joining(","))+"]";
     }
     /** Signed, bounded queries for previously observed authenticated Java and unlinked Floodgate identities.
      * Runs on the HTTP worker; LuckPerms storage loading is asynchronous. */
@@ -51,15 +157,16 @@ final class LuckPermsRoles implements AutoCloseable {
             else uuid=null;
             if(uuid!=null&&observedSessionMatches(id,uuid))ids.put(id,uuid);
         }
-        Map<String,java.util.concurrent.CompletableFuture<String>> queries=new LinkedHashMap<>();
+        record RankView(String primary,String direct){}
+        Map<String,java.util.concurrent.CompletableFuture<RankView>> queries=new LinkedHashMap<>();
         for(var entry:ids.entrySet()){
             String id=entry.getKey();UUID uuid=entry.getValue();
             User cached=api.getUserManager().getUser(uuid);
-            if(cached!=null){queries.put(id,java.util.concurrent.CompletableFuture.completedFuture(cached.getPrimaryGroup()));continue;}
+            if(cached!=null){queries.put(id,java.util.concurrent.CompletableFuture.completedFuture(new RankView(cached.getPrimaryGroup(),directGroups(cached))));continue;}
             if(!rankSlots.tryAcquire())continue;
             try{
                 queries.put(id,api.getUserManager().loadUser(uuid).handle((user,error)->{
-                    try{return error==null&&user!=null?user.getPrimaryGroup():null;}
+                    try{return error==null&&user!=null?new RankView(user.getPrimaryGroup(),directGroups(user)):null;}
                     finally{
                         try{if(user!=null)api.getUserManager().cleanupUser(user);}finally{rankSlots.release();}
                     }
@@ -69,12 +176,12 @@ final class LuckPermsRoles implements AutoCloseable {
         try{java.util.concurrent.CompletableFuture.allOf(queries.values().toArray(java.util.concurrent.CompletableFuture[]::new)).get(2,java.util.concurrent.TimeUnit.SECONDS);}
         catch(InterruptedException e){Thread.currentThread().interrupt();}
         catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException ignored){}
-        List<String> rows=new ArrayList<>();
+        List<String> rows=new ArrayList<>(),directRows=new ArrayList<>();
         for(var e:queries.entrySet())if(e.getValue().isDone()&&!e.getValue().isCompletedExceptionally()){
-            String group=e.getValue().getNow(null);
-            if(group!=null&&group.matches("[a-z0-9_-]{1,40}")&&observedSessionMatches(e.getKey(),ids.get(e.getKey())))rows.add(OrionBridge.quote(e.getKey())+":"+OrionBridge.quote(group));
+            RankView view=e.getValue().getNow(null);
+            if(view!=null&&view.primary()!=null&&view.primary().matches("[a-z0-9_-]{1,40}")&&observedSessionMatches(e.getKey(),ids.get(e.getKey()))){rows.add(OrionBridge.quote(e.getKey())+":"+OrionBridge.quote(view.primary()));if(view.direct()!=null)directRows.add(OrionBridge.quote(e.getKey())+":"+view.direct());}
         }
-        return "{\"result\":\"OK\",\"groups\":{"+String.join(",",rows)+"}}";
+        return "{\"result\":\"OK\",\"groups\":{"+String.join(",",rows)+"},\"directGroups\":{"+String.join(",",directRows)+"}}";
     }
     private boolean observedSessionMatches(String identity,UUID uuid){
         var gate=plugin.verification();
@@ -156,8 +263,10 @@ final class LuckPermsRoles implements AutoCloseable {
         var active=owned.computeIfAbsent(id,k->new HashMap<>());
         // Validate group inheritance each renewal, but avoid replacing unchanged
         // transient nodes while sufficient authorized lifetime remains.
-        Set<String> safeDesired=new HashSet<>();
-        if(until>now)for(String name:desired)if(safe(name,new HashSet<>(),0))safeDesired.add(name);
+        Map<String,String> valid=new HashMap<>();
+        if(until>now)for(String token:desired)if(allowedToken(token))valid.put(groupName(token),token);
+        Set<String> safeDesired=valid.keySet();
+        authorizedTokens.put(id,valid);
         for(var it=active.entrySet().iterator();it.hasNext();){
             var entry=it.next();var node=entry.getValue();
             boolean stillOwned=user.transientData().toCollection().contains(node);
@@ -172,11 +281,11 @@ final class LuckPermsRoles implements AutoCloseable {
             boolean existing=user.getNodes().stream().anyMatch(n->n instanceof InheritanceNode i&&i.getGroupName().equals(name)&&i.getValue()&&!i.hasExpired());
             if(!existing&&user.transientData().add(node).wasSuccessful())active.put(name,node);
         }
-        if(active.isEmpty())owned.remove(id);
+        if(active.isEmpty()){owned.remove(id);authorizedTokens.remove(id);}
     }
     void clear(UUID id){
-        var active=owned.remove(id);User user=api.getUserManager().getUser(id);
+        authorizedTokens.remove(id);dirty.remove(id);var active=owned.remove(id);User user=api.getUserManager().getUser(id);
         if(active!=null&&user!=null)for(var node:active.values())user.transientData().remove(node);
     }
-    @Override public void close(){for(UUID id:List.copyOf(owned.keySet()))clear(id);}
+    @Override public void close(){rankTask.cancel();rankSubscription.close();groupSubscription.close();for(UUID id:List.copyOf(owned.keySet()))clear(id);dirty.clear();authorizedTokens.clear();}
 }

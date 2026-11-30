@@ -18,6 +18,8 @@ public final class VerificationSmoke {
         check(!state.restricted(player,now));check(state.restricted(player,now+60001));
         check(state.restrict(player,session.session(),identity,now+1,now+1).equals("APPLIED"));
         check(state.lease(player,session.session(),identity,discord,now,now+60000,now+1,60000).equals("STALE"));
+        check(state.get(player).linked()==null&&state.get(player).leaseUntil()==0);
+        check(state.request(player,now+2).request()!=null);
         state.quit(player);state.join(player,identity);
         check(state.lease(player,session.session(),identity,discord,now+2,now+60002,now+2,60000).equals("STALE"));
         check(state.restricted(player,now+2));

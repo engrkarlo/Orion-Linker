@@ -1,6 +1,102 @@
 # Changelog
 
-## Unreleased
+## 2.0.0-alpha.20 — Large glyphs and useful hook diagnostics
+
+- Fix tall custom header glyph bounds, legacy reset rendering and translucent gray tablist panels.
+- Add Steve/default head fallback and reuse observed saved skins in chat.
+- Report renderer and pack provider hooks in startup banner, with state-change asset diagnostics and rate-limited missing glyph warnings.
+
+
+## 2.0.0-alpha.19 — Live tablist reconstruction
+
+- Read active TAB header/footer, tracked player names, sorting and compatible layout slots, with Bukkit fallback.
+- Discover Oraxen registered glyph metadata independently of generation events; accept both export key spellings, report provider state and missing source assets.
+- Compact, measured Minecraft-style compositor; omit unresolved private-use glyph squares. Retain shaded transport for compatibility.
+
+
+## 2.0.0-alpha.18 — OrionRender preview
+
+- Signed on-demand tablist image endpoint, private selective bitmap font indexing, Oraxen/Nexo generation hooks and ItemsAdder local export discovery. No pack protection settings are modified.
+- Bounded isolated render worker, texture cache, privacy-filtered roster, font/PNG limits and vanilla-style fallback. Custom font provider support initially covers bitmap and space; no item model renderer.
+
+
+## 2.0.0-alpha.17 — Discord-managed ranks
+
+- Discover eligible LuckPerms group graphs automatically for signed, Discord-managed mappings. Legacy local allowlists remain compatible; dangerous wildcard and control permissions are still refused.
+- Show checking, authorized and unlinked chat feedback after authentication. Required linking remains restricted; optional checks release the temporary restriction after a signed unlinked result or a bounded outage wait.
+
+
+## 2.0.0-alpha.16 — privileged rank leases and rank events
+
+- Add locally approved, exact-permission privileged groups with graph fingerprints in signed leases. Ordinary grants remain restricted; no wildcard, OP or permission administration grants.
+- Expose validated applied player texture IDs through authenticated verification snapshots, using saved skin telemetry as a fallback.
+- Return bounded direct memberships alongside primary groups in authenticated offline rank queries.
+- Subscribe to LuckPerms user recalculation and group node changes, coalesce on the main thread, and keep polling as a fallback. Revalidate owned grants when group permissions change.
+
+
+## 2.0.0-alpha.15 — confirmed link status
+
+- Require a signed session-bound UNLINKED response before displaying or locally generating a verification code. Returning linked accounts receive a silent lease instead of a false linking dialog. AuthMe command checks are unchanged.
+
+
+## 2.0.0-alpha.14 — local verification codes
+
+- Generate short codes immediately on authenticated request, preserving cooldowns, expiry and two-sided confirmation. Report live codes only through the existing authenticated signed verification route; support signed collision rotation and legacy host offers.
+
+
+## 2.0.0-alpha.13 — verification delivery hotfix
+
+- Decode bounded base64url-framed signed verification batches without confusing empty profile/group fields with record separators. Preserve legacy format support.
+- Reopen identity confirmation on a valid claim in both linking modes, even if the prior UI was closed. Shorten initial forced dialog delay while preserving fresh authentication checks.
+
+
+## 2.0.0-alpha.12 — interactive linking and rank observations
+
+- Automatically request forced-mode codes only after authenticated identity is available; rate-limit refresh hints and wake the bot on identity changes.
+- Accept signed bounded interactive challenge batches with existing identity/session/expiry checks. Publish persistent direct LuckPerms groups without bridge-owned transient grants; unknown observations are omitted.
+
+
+## 2.0.0-alpha.11 — authentication, unlinking and presentation
+
+- Clear managed Minecraft grants and trust when authorization expires; signed RESTRICT removes the session lease and returns forced-mode players to verification. Do not display a verification modal when AuthMe identity has changed.
+- Add rate-limited command ownership diagnostics without logging passwords or command arguments.
+
+- Resolve AuthMe commands consistently through the server command map in verification and Guard, allowing authentication aliases only when the actual command owner is the enabled AuthMe plugin. Add authentication command regression coverage.
+
+- Publish sampled live skin texture IDs and authenticated player names for compatible OrionBot versions. Skin sampling runs on the main thread every five seconds, with no network lookup.
+- Migrate the legacy broken Bedrock link button texture to no icon; custom images are retained and the previous theme is backed up.
+
+
+## 2.0.0-alpha.10 — linking experience fixes
+
+- Six-character mixed alphanumeric player and console codes, with legacy in-flight code compatibility and bounded guessing attempts.
+- Reopen Java dialogs, Bedrock forms and inventory screens after a click; refresh checks the current authenticated session rather than stale request details. Regenerate and confirm retain strict request checks and display success/error feedback.
+- Display a configured Discord invite throughout linking, with clickable chat link; no repeated linking for an already linked account.
+- Console approval no longer needs a long copied ID after inspecting the pending request. Add connection, successful link and authorization logs without printing private player codes or signing keys.
+- Add action feedback to account/staff dashboards and short-code regression checks.
+
+
+## 2.0.0-alpha.9 — crossplay and setup recovery
+
+- Automatically assign a stable per-server AuthMe realm for offline Java linking; preserve custom realms and resolve Floodgate identities by authenticated API, not name prefix.
+- Persist short-lived pairing requests and hashed claim receipts across restarts, with idempotent retry and original expiry.
+- Migrate legacy pairing credentials into private internal storage, retain protected backups, reject conflicts or missing private credentials, and persist additive defaults.
+- Add AuthMe namespace and durable pairing smoke checks, extend provisioning recovery checks, and build only the matching shaded plugin artifact.
+
+
+## 2.0.0-alpha.8 — simple setup preview
+
+- Add private, console-approved pairing with short-lived codes and scoped credentials; no manual key exchange on matching builds.
+- Add journaled credential and feature provisioning with conflict rejection and backup.
+- Separate optional account linking from forced verification; preserve required linking on upgrades and maintain signed leases, no OP bypass, and local sanctions.
+- Permit explicitly unlinked public chat without granting staff privileges.
+- Add a same-allocation WebSocket listener with authenticated HTTP compatibility, shared signed handlers, bounded buffers/workers, event hints and replay protection.
+- Add guided feature activation, rank discovery and signed readiness status; keep advanced safety rules and recovery controls.
+- Simplify setup documentation and add provisioning, framing and localhost transport checks.
+
+The full Java 25 build and matched live acceptance remain release gates.
+
+## 2.0.0-alpha.7
 - Add a complete step-by-step configuration setup guide with every feature file, credential origins, Discord mapping examples, troubleshooting and safe rollout order; correct token rotation and reload documentation.
 - Full guarded /ob reload for connection, all feature files, messages and menus; retain live sessions for cosmetic changes and preserve Guard state/challenges across compatible runtime rebuilds. Reject busy signed work and roll back failed initialization.
 - Add configurable styled /ob help [command], permission-aware completion, private confirmation ID suggestions, and YAML-driven player messages, chat, menu presentation and startup console colors.
