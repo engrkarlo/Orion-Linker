@@ -25,8 +25,9 @@ final class OrionRender implements AutoCloseable,Listener {
     record Roster(String title,int count,int max,List<Person> players,List<List<Span>> header,List<List<Span>> footer,int slots,String source){}
     record Result(long at,String json){}
     private final OrionBridge plugin;
-    private final List<Path> roots=new ArrayList<>();
-    private final List<String> providers=new ArrayList<>();
+    private final List<Path> roots=new CopyOnWriteArrayList<>();
+    private final List<String> providers=new CopyOnWriteArrayList<>();
+    private final Map<String,Plugin> hooked=new HashMap<>();
     private Path oraxenSettings;
     private Plugin oraxenPlugin;
     private long lastOraxenRead;
@@ -36,6 +37,9 @@ final class OrionRender implements AutoCloseable,Listener {
     private final String version;
     private final java.util.concurrent.ExecutorService vanillaWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"OrionRender-VanillaFonts");t.setDaemon(true);return t;});
     private volatile String vanillaState="WAITING";
+    private volatile int missingGlyphs;
+    private final Map<Tint,BufferedImage> tints=new LinkedHashMap<>(128,.75f,true);
+    private record Tint(RenderAssets.Glyph glyph,int rgb){}
     private volatile Path vanillaPack;
     private final java.util.concurrent.atomic.AtomicBoolean vanillaStarted=new java.util.concurrent.atomic.AtomicBoolean();
     TabView tabView(){return tabView;}
@@ -56,10 +60,21 @@ final class OrionRender implements AutoCloseable,Listener {
         hook("Oraxen","io.th0rgal.oraxen.api.events.OraxenPackGeneratedEvent",this::oraxen,"pack");
         hook("Nexo","com.nexomc.nexo.api.events.resourcepack.NexoPostPackGenerateEvent",this::nexo,"pack");
         hook("ItemsAdder","dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent",e->{},"output_uncompressed");
+        plugin.getServer().getPluginManager().registerEvents(this,plugin);
+    }
+    @org.bukkit.event.EventHandler
+    public void providerEnabled(org.bukkit.event.server.PluginEnableEvent e){
+        if(closed)return;String name=e.getPlugin().getName();
+        if(name.equalsIgnoreCase("Oraxen"))hook("Oraxen","io.th0rgal.oraxen.api.events.OraxenPackGeneratedEvent",this::oraxen,"pack");
+        else if(name.equalsIgnoreCase("Nexo"))hook("Nexo","com.nexomc.nexo.api.events.resourcepack.NexoPostPackGenerateEvent",this::nexo,"pack");
+        else if(name.equalsIgnoreCase("ItemsAdder"))hook("ItemsAdder","dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent",event->{},"output_uncompressed");
+        else return;
+        lastOraxenRead=0;dirty=true;result=null;
     }
     private void hook(String name,String event,java.util.function.Consumer<Event> handler,String folder){
-        Plugin p=plugin.getServer().getPluginManager().getPlugin(name);if(p==null||!p.isEnabled())return;
-        providers.add(name);roots.add(p.getDataFolder().toPath().resolve(folder));if(name.equals("Oraxen")){oraxenSettings=p.getDataFolder().toPath().resolve("settings.yml");oraxenPlugin=p;oraxenState="DETECTED";}
+        Plugin p=plugin.getServer().getPluginManager().getPlugin(name);if(p==null)for(Plugin candidate:plugin.getServer().getPluginManager().getPlugins())if(name.equalsIgnoreCase(candidate.getName())){p=candidate;break;}if(p==null||!p.isEnabled())return;
+        if(!providers.contains(name))providers.add(name);Path root=p.getDataFolder().toPath().resolve(folder);if(!roots.contains(root))roots.add(root);if(name.equals("Oraxen")){oraxenSettings=p.getDataFolder().toPath().resolve("settings.yml");oraxenPlugin=p;oraxenState="DETECTED";}
+        if(hooked.get(name)==p)return;hooked.put(name,p);
         try{
             Class<? extends Event> type=Class.forName(event,false,p.getClass().getClassLoader()).asSubclass(Event.class);
             plugin.getServer().getPluginManager().registerEvent(type,this,EventPriority.MONITOR,(listener,e)->{if(closed)return;try{handler.accept(e);}catch(RuntimeException|LinkageError ignored){}finally{dirty=true;result=null;}},plugin);
@@ -119,7 +134,7 @@ final class OrionRender implements AutoCloseable,Listener {
         if(now-lastOraxenRead<30000&&!dirty)return;lastOraxenRead=now;
         try{
             Object manager=call(oraxenPlugin,"getFontManager");if(manager==null){oraxenState="WAITING_FOR_FONT_MANAGER";return;}
-            Object raw=call(manager,"getGlyphs");if(!(raw instanceof Iterable<?> glyphs)){oraxenState="UNSUPPORTED_API";return;}
+            Object raw=call(manager,"getGlyphs");if(raw instanceof Map<?,?> map)raw=map.values();if(!(raw instanceof Iterable<?> glyphs)){oraxenState="UNSUPPORTED_API";return;}
             Map<String,JsonArray> fonts=new LinkedHashMap<>();Map<String,Object[]> sheets=new LinkedHashMap<>();int n=0;
             for(Object glyph:glyphs){if(++n>4096)break;
                 try{
@@ -181,10 +196,10 @@ final class OrionRender implements AutoCloseable,Listener {
         for(Path root:directories)try{bytes.directory(root,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(Path zip:archives)try{bytes.zip(zip,false,needed);}catch(IOException|RuntimeException e){errors++;}
         for(String provider:List.of("OraxenAPI","Oraxen","Nexo")){Map<String,byte[]> files=generated.get(provider);if(files!=null)files.forEach((name,data)->{if(needed.contains(name))bytes.put(name,data);});}
-        assets=RenderAssets.build(bytes.data);
+        assets=RenderAssets.build(bytes.data);tints.clear();
         status="{\"state\":\"READY\",\"providers\":"+providers.size()+",\"sources\":"+sources+",\"glyphs\":"+assets.glyphs.size()+",\"fonts\":"+assets.fonts+",\"unsupported\":"+assets.skipped+",\"errors\":"+errors+"}";
     }
-    String status(){return status.substring(0,status.length()-1)+",\"oraxen\":"+OrionBridge.quote(oraxenState)+",\"registeredGlyphs\":"+registeredGlyphs+",\"tabSource\":"+OrionBridge.quote(tabSource)+",\"vanillaFont\":"+OrionBridge.quote(vanillaState)+"}";}
+    String status(){return status.substring(0,status.length()-1)+",\"oraxen\":"+OrionBridge.quote(oraxenState)+",\"registeredGlyphs\":"+registeredGlyphs+",\"tabSource\":"+OrionBridge.quote(tabSource)+",\"vanillaFont\":"+OrionBridge.quote(vanillaState)+",\"missingGlyphs\":"+missingGlyphs+"}";}
     String request(String title){
         long now=System.currentTimeMillis();Result old=result;if(old!=null&&now-old.at()<5000&&!dirty)return old.json();
         if(closed)return "{\"state\":\"UNAVAILABLE\"}";
@@ -220,6 +235,13 @@ final class OrionRender implements AutoCloseable,Listener {
     }
     private static final int ROW=18,SCALE=2;
     private RenderAssets.Glyph glyph(Span s,int cp){return assets.glyph(s.font(),cp);}
+    private BufferedImage tinted(RenderAssets.Glyph glyph,int rgb){
+        Tint key=new Tint(glyph,rgb);BufferedImage old=tints.get(key);if(old!=null)return old;
+        int w=glyph.width()*SCALE,h=glyph.height()*SCALE;BufferedImage img=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);Graphics2D g=img.createGraphics();g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);g.drawImage(glyph.image(),0,0,w,h,null);g.dispose();
+        int[] colors=img.getRGB(0,0,w,h,null,0,w);int rr=(rgb>>16)&255,gg=(rgb>>8)&255,bb=rgb&255;
+        if(rgb!=0xffffff){for(int i=0;i<colors.length;i++){int c=colors[i];colors[i]=(c&0xff000000)|((((c>>16)&255)*rr/255)<<16)|((((c>>8)&255)*gg/255)<<8)|((c&255)*bb/255);}img.setRGB(0,0,w,h,colors,0,w);}
+        tints.put(key,img);while(tints.size()>128)tints.remove(tints.keySet().iterator().next());return img;
+    }
     private int text(Graphics2D g,List<Span> spans,int x,int baseline,boolean draw,int max){
         int origin=x;
         for(Span s:spans)for(int cp:s.text().codePoints().toArray()){
@@ -227,7 +249,7 @@ final class OrionRender implements AutoCloseable,Listener {
             RenderAssets.Glyph glyph=glyph(s,cp);
             if(glyph!=null){
                 if(draw&&glyph.image()!=null){int y=baseline-glyph.ascent()*SCALE;
-                    g.drawImage(glyph.image(),x,y,glyph.width()*SCALE,glyph.height()*SCALE,null);}
+                    g.drawImage(tinted(glyph,(s.rgb()&0xfcfcfc)>>2),x+SCALE,y+SCALE,null);g.drawImage(tinted(glyph,s.rgb()),x,y,null);}
                 x=Math.max(origin,x+glyph.advance()*SCALE);continue;
             }
             // Private-use glyphs without a known provider are not printable text.
@@ -239,6 +261,7 @@ final class OrionRender implements AutoCloseable,Listener {
         return Math.min(max,Math.max(0,x-origin));
     }
     private String render(Roster roster)throws IOException{
+        missingGlyphs=0;var missing=new HashSet<Integer>();for(Person p:roster.players())for(Span s:p.spans())s.text().codePoints().filter(cp->Character.getType(cp)==Character.PRIVATE_USE&&assets.glyph(s.font(),cp)==null).forEach(missing::add);missingGlyphs=missing.size();
         int n=Math.min(80,roster.players().size()),cols=Math.max(1,(n+19)/20),rows=Math.max(1,(n+cols-1)/cols);
         List<List<Span>> header=roster.header(),footer=roster.footer();
         if(!roster.source().startsWith("TAB")&&header.isEmpty())header=List.of(List.of(new Span(roster.title(),RenderAssets.DEFAULT,0xffffff)),List.of(new Span(roster.count()+" / "+roster.max()+" online",RenderAssets.DEFAULT,0xaaaaaa)));

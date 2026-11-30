@@ -78,8 +78,8 @@ final class RenderAssets {
             try{r.setInput(input,true,true);int w=r.getWidth(0),h=r.getHeight(0);if(w<1||h<1||w>max||h>max||(long)w*h>1_048_576)return null;return r.read(0);}finally{r.dispose();}
         }
     }
-    final Map<GlyphKey,Glyph> glyphs;final int fonts;final int skipped;
-    private RenderAssets(Map<GlyphKey,Glyph> glyphs,int fonts,int skipped){this.glyphs=Map.copyOf(glyphs);this.fonts=fonts;this.skipped=skipped;}
+    final Map<GlyphKey,Glyph> glyphs;final Map<Integer,Glyph> uniquePrivate;final int fonts;final int skipped;
+    private RenderAssets(Map<GlyphKey,Glyph> glyphs,int fonts,int skipped){this.glyphs=Map.copyOf(glyphs);this.fonts=fonts;this.skipped=skipped;Map<Integer,Glyph> unique=new HashMap<>();Set<Integer> ambiguous=new HashSet<>();for(var e:glyphs.entrySet()){int cp=e.getKey().cp();if(Character.getType(cp)!=Character.PRIVATE_USE)continue;Glyph old=unique.putIfAbsent(cp,e.getValue());if(old!=null&&!old.equals(e.getValue()))ambiguous.add(cp);}ambiguous.forEach(unique::remove);uniquePrivate=Map.copyOf(unique);}
     static RenderAssets empty(){return new RenderAssets(Map.of(),0,0);}
     static RenderAssets build(Map<String,byte[]> bytes){
         Map<GlyphKey,Glyph> result=new HashMap<>();Map<String,BufferedImage> images=new HashMap<>();Map<String,List<String>> references=new HashMap<>();int fonts=0,skipped=0,pixels=0;
@@ -128,5 +128,5 @@ final class RenderAssets {
         }
         return new RenderAssets(result,fonts,skipped);
     }
-    Glyph glyph(String font,int cp){Glyph g=glyphs.get(new GlyphKey(font,cp));return g!=null||font.equals(DEFAULT)?g:glyphs.get(new GlyphKey(DEFAULT,cp));}
+    Glyph glyph(String font,int cp){Glyph g=glyphs.get(new GlyphKey(font,cp));if(g==null&&!font.equals(DEFAULT))g=glyphs.get(new GlyphKey(DEFAULT,cp));return g==null?uniquePrivate.get(cp):g;}
 }
